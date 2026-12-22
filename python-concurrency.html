@@ -1,0 +1,977 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="一条从 CPU、协程到 Agent 混合检索的学习路线。用时间轴和连接池实验推演延迟，记录自己的解法。">
+<title>Python 并发与高性能后端 · 循序</title>
+<style>:root{--ink:#15191e;--quiet:#59616d;--line:#e2e5e8;--blue:#214b82;--ice:#edf3fc;--mono:ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--ink);font-family:Inter,-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;font-size:16px;scroll-padding-top:90px}
+*{box-sizing:border-box}
+body{margin:0;line-height:1.72;background:#fff}button,input,textarea{font:inherit;color:inherit}
+button,summary{cursor:pointer}a{color:var(--blue);text-underline-offset:4px;text-decoration-thickness:1px}button{background:none;border:0;padding:0}button:hover,a:hover{color:var(--blue)}
+button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #7094c4;outline-offset:3px}
+h1,h2,h3,p,ul,ol{margin:0}h1,h2,h3{line-height:1.35;letter-spacing:-.025em}
+h1{font-size:clamp(1.85rem,3.25vw,2.85rem);font-weight:620;letter-spacing:-.04em;text-wrap:balance}
+h2{font-weight:600;font-size:1.35rem}h3{font-size:1.07rem;font-weight:600}
+::selection{background:#c4d8f4}
+.mast{position:sticky;inset-block-start:0;background:#fffffff5;backdrop-filter:blur(16px);z-index:10;border-bottom:1px solid var(--line)}
+.top,.grid{max-width:1400px;padding:0 clamp(22px,4.2vw,75px);margin:auto}
+.top,.brand,.ops,.minor,.actions,.dialog-head,.unit-foot,.headrow,.legend,.metrics{display:flex;align-items:center;gap:14px}
+.top,.minor,.headrow,.unit-foot,.dialog-head,.metrics{justify-content:space-between}
+.top{height:68px}
+.brand{text-decoration:none;color:var(--ink);font-size:1.15rem;font-weight:650;gap:10px}
+.brand i{display:inline-block;width:22px;height:22px;border-radius:50%;border:2px solid var(--blue);box-shadow:inset 0 0 0 3px white;background:linear-gradient(to top,var(--blue) 50%,white 50%);transform:rotate(-35deg)}
+.sep{background:#d1d6dd;height:16px;width:1px;margin-inline:5px}
+.subbrand{font-size:.94rem;font-weight:450;color:var(--quiet)}
+.ops,.actions{gap:8px}.quiet,.btn{border-radius:30px;padding:8px 16px;font-size:.9rem;text-decoration:none;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap}
+.quiet:hover,.btn:hover{background:#f1f4f7;color:#142f57}
+.btn{color:var(--ink);border:1px solid #ccd2da;font-weight:500;padding:9px 18px;line-height:1.6}
+.solid{background:#191c20;color:white;border-color:#191c20}.solid:hover{background:var(--blue);color:white;border-color:var(--blue)}
+#journal{border:1px solid var(--line)}
+#overall{height:3px;position:absolute;bottom:-1px;background:var(--blue);transition:width .32s}
+.grid{display:grid;grid-template-columns:minmax(215px,255px) minmax(0,1fr);gap:clamp(40px,6.5vw,102px);align-items:start}
+#page{min-width:0;padding:clamp(36px,4.25vw,64px) 0 68px;outline:none;max-width:920px}
+#nav{position:sticky;top:70px;max-height:calc(100dvh - 76px);padding:clamp(36px,4.25vw,64px) 4px 50px 0;overflow:auto;scrollbar-width:thin;scrollbar-color:#e0e5e9 transparent}
+.minor,.eyebrow,.source,.tiny,.legend,label.remember,.local,.foottext{font-size:.875rem;color:var(--quiet)}
+.minor a{color:var(--ink);text-decoration:none;font-weight:600;font-size:.96rem}
+.mono,.minor span,.index,.count,.metricoutput{font:500 .83rem/1.6 var(--mono);font-variant-numeric:tabular-nums}
+.track{list-style:none;padding:0;margin:26px 0 16px}
+.track>li{position:relative}
+.track>li:not(:last-child):before{content:'';width:1px;background:#d3d9e0;position:absolute;left:14px;top:38px;bottom:-8px}
+.track>li.ok:before{background:var(--blue)}
+.stage{display:grid;grid-template-columns:29px auto 29px;align-items:center;gap:12px;text-decoration:none;color:var(--ink);line-height:1.45;padding:9px 0 14px}
+.stage b{font-size:.955rem;font-weight:500}.stage .count{color:#75808d;font-size:.77rem;text-align:right}
+.index{display:grid;place-content:center;height:29px;width:29px;border:1px solid #c4cbd3;border-radius:50%;background:white;color:#444f5b;font-size:.76rem}
+.stage:hover .index,.ok .index{color:var(--blue);background:var(--ice);border-color:var(--blue)}
+.chosen .stage b{color:var(--blue);font-weight:650}.chosen .index{color:white;background:var(--blue);border-color:var(--blue)}
+.subs{padding:0 0 12px 33px;list-style:none}
+.subs a{display:flex;align-items:baseline;gap:7px;text-decoration:none;color:var(--quiet);font-size:.86rem;border-radius:7px;padding:7px 9px;line-height:1.55}
+.subs a span{font-size:.74rem;color:#596f89;min-width:22px}
+.subs a:hover,.subs a[aria-current]{color:var(--blue);background:var(--ice)}
+.side-labs{border-top:1px solid var(--line);padding-top:18px}
+.side-labs a{display:block;text-decoration:none;color:#414e60;font-size:.91rem;padding:6px 0}.side-labs a:hover,.maplist a:hover{color:var(--blue);text-decoration:underline}
+.side-labs p{font-size:.82rem;color:#687485;margin:0 0 6px}
+.eyebrow{color:var(--blue);margin-bottom:12px;font-weight:550}
+.eyebrow a{color:inherit;text-decoration:none}
+.hero,.question{font-size:1.12rem;line-height:1.78;margin:14px 0 22px;color:#424a55;text-wrap:pretty}
+.headrow{flex-wrap:wrap;gap:10px}
+.headrow .actions,.actions{flex-wrap:wrap}
+.unit-note{max-width:45em;font-size:1.07rem;line-height:1.95}
+.demo-zone{margin-top:30px}
+#live{min-width:0}
+#gallery{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin:0 0 15px}
+#gallery button{padding:6px 10px;border-radius:6px;font-size:.91rem;color:#505968}
+#gallery [aria-pressed=true]{background:var(--ice);color:var(--blue);font-weight:550}
+.legend{flex-wrap:wrap;gap:10px;justify-content:space-between;margin-top:12px;line-height:1.6}
+.section{padding-top:28px;margin-top:32px;border-top:1px solid var(--line)}
+.section>h2,.chunk h2{margin-bottom:12px}
+.chunk{margin-top:30px}
+.chunk p,details p,.intro{max-width:45em;line-height:1.9}
+details{margin-top:14px}summary{color:var(--blue);font-weight:500}details p{margin-top:12px}
+.tree{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2rem 2.4rem;margin:24px 0}
+.chapter{border-top:1px solid #9aa8b8;padding-top:16px}
+.chapter .num{font:normal .91rem var(--mono);color:var(--blue);margin-right:10px}
+.chapter>p{margin:8px 0 12px;font-size:.92rem;color:var(--quiet)}
+.maplist{padding:0;list-style:none}
+.maplist a{display:grid;align-items:baseline;grid-template-columns:2.2em auto max-content;text-decoration:none;gap:5px;padding:7px 0;line-height:1.55;color:var(--ink);font-size:.93rem}
+.maplist .mono{color:#617387}
+.donecheck{color:var(--blue);font-size:.82rem}
+textarea{width:100%;resize:vertical;min-height:118px;border-radius:12px;border:1px solid #c2cad3;margin:4px 0;padding:13px 16px;display:block;background:#fff;line-height:1.65}
+.remember{display:block;margin:8px 0}.unit-foot{margin-top:28px;flex-wrap:wrap}.unit-foot>a{font-size:.9rem}
+.foottext{margin-top:26px;display:flex;flex-wrap:wrap;gap:6px 16px;line-height:1.55}
+#notify{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:100;max-width:90vw;padding:10px 18px;border-radius:12px;color:white;background:#181e26;box-shadow:0 6px 20px #101a2312}
+#notify:empty{display:none}
+dialog{color:var(--ink);border:1px solid var(--line);border-radius:18px;padding:24px 28px;width:min(620px,94vw);max-height:83dvh;overflow:auto}
+dialog::backdrop{background:#14203155;backdrop-filter:blur(2px)}
+.dialog-head{margin-bottom:15px}.dialog-head h2{font-size:1.32rem}
+#toolbody p{margin:10px 0}#toolbody .actions{margin:16px 0}
+.noteitem{padding:14px 0;border-top:1px solid var(--line);font-size:.96rem}
+.noteitem p{white-space:pre-wrap;overflow-wrap:anywhere}
+code,pre{font:400 .88rem/1.7 var(--mono);background:#f4f6f8;border-radius:5px;padding:.14em .3em;overflow-wrap:anywhere}
+pre{padding:12px;white-space:pre-wrap}
+.model{border:1px solid #dededa;border-radius:14px;padding:clamp(15px,3vw,26px);margin-top:24px}
+.model .tuner{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(198px,100%),1fr));gap:18px;margin-block:21px}
+.model input{display:block;width:100%;min-height:26px;margin:10px 0;accent-color:var(--blue)}
+.model output{display:block;color:var(--blue);font-weight:550;font-size:1.12rem;line-height:1.7}
+.model .tiny{margin:5px 0}
+.mobile{display:none}
+@media(max-width:1000px){.grid{grid-template-columns:215px minmax(0,1fr);gap:32px}.stage{gap:8px}.stage b{font-size:.89rem}.top,.grid{padding-inline:24px}.tree{gap:24px}}
+@media(max-width:810px){
+  .mobile{display:inline-flex}.grid{display:block}.top{height:58px}.grid,.top{padding-inline:4.2vw}
+  #nav{display:none;position:fixed;z-index:20;top:59px;left:0;width:min(350px,91vw);max-height:calc(100dvh - 59px);padding:23px 24px;background:white;border-bottom-right-radius:14px}
+  #nav.open{display:block}#curtain:not([hidden]){position:fixed;inset:59px 0 0 0;background:#161d273b;z-index:15}
+  #page{padding:26px 0 48px}.hero,.question{font-size:1.025rem;margin-block:11px 16px}.unit-note{font-size:1.03rem}
+  .quiet{padding:7px 10px}.ops{gap:4px}.brand{font-size:1rem}.subbrand,.sep{display:none}.demo-zone{margin-top:22px}
+}
+@media(max-width:570px){.tree{grid-template-columns:1fr}.top{padding-inline:12px}.brand{gap:6px}.brand i{width:18px;height:18px}.quiet{font-size:.84rem;padding:7px}.ops{gap:0}h1{font-size:1.78rem}.btn{font-size:.88rem;padding:8px 14px}#gallery{gap:5px 3px}#gallery button{font-size:.86rem;padding:6px 8px}.legend{font-size:.81rem}.unit-foot{gap:16px}.headrow{gap:12px}.dialog-head{gap:6px}.dialog-head h2{font-size:1.13rem}dialog{padding:18px}.stage b{font-size:1rem}}
+@media(max-width:360px){.brand i{display:none}.quiet{padding-inline:5px}.btn{padding-inline:10px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+
+.demo-zone .headrow{justify-content:flex-start;gap:8px 16px;margin-bottom:14px}
+.demo-zone #gallery{margin:0;gap:3px}
+.demo-zone .tour{font-size:.91rem;font-weight:550;display:flex;gap:9px;align-items:center;color:var(--blue);padding:6px 0}
+.demo-zone .tour:before{content:'';border:6px solid transparent;border-right:0;border-left:9px solid var(--blue)}
+#tourline{font-size:.96rem;margin-bottom:14px;color:var(--blue)}
+.track .index{transition:background .26s,color .26s}
+@media(max-width:570px){.demo-zone #gallery{display:grid;grid-template-columns:repeat(3,1fr);width:100%}}
+</style>
+</head>
+<body>
+<header class="mast"><div class="top">
+<a href="#home" class="brand"><i aria-hidden="true"></i>循序<span class="sep"></span><span class="subbrand">计算机系统</span></a>
+<nav class="ops" aria-label="课程工具">
+<button class="quiet mobile" id="menu" aria-controls="nav" aria-expanded="false">目录</button>
+<button class="quiet" id="labs">Python 实验</button>
+<button class="quiet" id="journal">笔记与进度</button>
+</nav></div><div id="overall"></div></header>
+<div id="curtain" hidden></div>
+<div class="grid">
+<aside id="nav" aria-label="学习目录"></aside>
+<main id="page" tabindex="-1"></main>
+</div>
+<dialog id="tools" aria-labelledby="dialogtitle"><div class="dialog-head"><h2 id="dialogtitle"></h2><button class="quiet" id="close">关闭</button></div><div id="toolbody"></div></dialog>
+<div id="notify" role="status"></div>
+<noscript>请启用 JavaScript 以浏览互动课程。</noscript>
+<script id="lessons" type="application/json">[{"id":"1.1","title":"CPU 核心与请求数","q":"8 个核心能让 1,000 个用户同时等模型回复吗？","body":"CPU 的物理核心执行指令。支持同时多线程的核心还可能向操作系统提供多个逻辑处理器，它们共用一部分硬件资源。一个等网络回复的请求可以先把进度留在内存里，让出执行机会，因此正在处理的请求数可以远高于核心数。","try":"假设每个请求只做 10 毫秒本地计算，另外等远端 10 秒。先算 1,000 个请求要消耗多少 CPU 时间，再假设 8 个核心可以理想并行。","check":"算出来的 1.25 秒能作为所有用户收到回复的时间吗？","answer":"不能。1,000 × 10 毫秒等于 10 个核秒，除以 8 得到的 1.25 秒是理想条件下完成本地计算的下界。远端等待、可用连接、内存和接口配额还会影响完成时间。","lab":0},{"id":"1.2","title":"Python 代码怎样运行","q":"写下一行 total = price + fee，CPU 会直接执行这行文字吗？","body":"以 CPython 为例，解释器先解析源代码，编译出含字节码的代码对象。运行函数时，解释器根据这些指令读取变量、执行加法、保存结果，底层由 CPU 执行机器指令。同一个加号可以处理整数或列表，真正的计算量取决于对象和操作。","try":"在 Python 交互环境依次输入 import dis 和 dis.dis('total = price + fee')。找到两个取值、相加和保存结果的步骤，指令名会随版本变化。","check":"把两个整数换成两个各有一百万项的列表，为什么相同的一行加法可能慢很多？","answer":"列表相加会分配新列表并把两边的元素引用复制过去。两百万个引用需要时间和空间。代码行数和字节码条数都不能直接代表实际工作量。","lab":0},{"id":"1.3","title":"内存、磁盘与网络 I/O","q":"数据库查询和大模型调用都很慢，应该先给本机加 CPU 吗？","body":"程序在内存中处理当前数据，从磁盘读文件或经网络收发数据都涉及输入输出，简称 I/O。若大部分时间花在等外部数据，就要先看 I/O 路径。拿到数据后解析大段文本、逐条打分可能又变成 CPU 密集型工作，同一个请求会经过两类阶段。","try":"把串行请求拆成读盘 30 毫秒、远端等待 150 毫秒、本机打分 20 毫秒。分别试算打分速度翻倍、远端等待减半的收益。","check":"在这个例子里，哪一项改动更值得先验证？","answer":"总耗时 200 毫秒。打分翻倍只省 10 毫秒，远端等待减半能省 75 毫秒。应先查远端等待中多少来自网络、排队和服务端处理，再决定怎么改。","lab":0},{"id":"1.4","title":"操作系统调度与上下文切换","q":"电脑只有一个可用的逻辑处理器时，两个程序为什么都能向前运行？","body":"操作系统调度器从可运行的线程中挑选一个占用处理器。线程等待读盘或被调度器换下时，系统保存它的指令位置、寄存器等状态，再恢复另一个线程的状态，这个过程叫上下文切换。频繁切换本身需要时间，还可能降低缓存命中率。","try":"在纸上画一个处理器。A 算 2 毫秒，再等磁盘 6 毫秒，最后算 1 毫秒。B 需要连续算 4 毫秒。让 A 先运行，忽略切换开销。","check":"如果 B 在 A 等磁盘时立即开始，最早何时全部结束？","answer":"A 在第 2 毫秒进入等待，B 从第 2 到第 6 毫秒运行。处理器空闲到第 8 毫秒，A 恢复并在第 9 毫秒结束。B 的计算完全落在 A 的等待区间内。","lab":0},{"id":"1.5","title":"同步、异步与阻塞","q":"两种写法都停 100 毫秒，为什么只有一种让同线程的闹钟迟到？","body":"判断同步与异步，可以看调用者怎样取得结果，调用当场给出结果，或先提交、稍后再接收结果。判断阻塞与非阻塞，要看等待期间调用线程能否做别的事。time.sleep 会暂停整个调用线程，await asyncio.sleep 则暂停当前任务，让事件循环去运行其他任务。","try":"运行实验 3，对比同步等待和异步等待。先看 A 何时醒来，再观察 B 的等待长度是否变化。","check":"一个线程调用非阻塞读取，立即得到“现在没有数据”，算读取成功了吗？","answer":"没有。非阻塞只说明这次调用没有停下来等数据。程序还要在数据就绪后重试，或者交给事件循环接收通知。反复不停地重试还会浪费 CPU。","lab":3},{"id":"1.6","title":"并发、并行与任务依赖","q":"关键词检索要 100 毫秒，向量检索要 200 毫秒，为什么一个线程也能在约 200 毫秒后拿到两份结果？","body":"并发允许多个任务在同一段时间内交替推进，并行强调多个执行单元在同一时刻工作。只要两次检索都能用原问题独立发起，单线程就能让它们的远端等待重叠。若后一步需要前一步的结果，这条依赖关系会限制最早开始的时刻。","try":"运行实验 1，找到第二次请求发出的时间。将 keyword 改为 0.300，再预测两种写法的耗时。","check":"改动后若两路结果都到齐才能开始 50 毫秒的重排，理想总耗时是多少？","answer":"两路独立时，较慢的一路用 300 毫秒，加上重排约 350 毫秒。若向量查询依赖关键词结果，就要按顺序相加，约 550 毫秒。两种估算都忽略了调度开销。","lab":1},{"id":"2.1","title":"进程、线程与协程","q":"两个用户请求由同一个服务处理，它们一定能读到同一个内存缓存吗？","body":"进程通常拥有独立的虚拟地址空间，线程是操作系统调度的执行单位，同一进程内的线程共享堆内存。协程保存可暂停和恢复的执行过程，许多协程可以由同一线程中的事件循环调度。判断缓存能否共享，要先找到这个缓存对象到底属于哪个进程。","try":"画两个服务进程，每个进程画一个事件循环线程，线程下各画三个协程。给每个进程各放一个普通全局字典，标出哪三个协程能直接访问它。","check":"进程 A 把字典里的模型版本从 v1 改为 v2，进程 B 下一次读到什么？","answer":"如果 B 的字典原来是 v1，且没有进程间同步，仍然是 v1。需要统一版本时，可以让两边从同一外部存储读版本，或者用消息通知每个进程更新缓存。","lab":0},{"id":"2.2","title":"GIL 与多核计算","q":"有 8 个核心，给纯 Python 打分函数开 8 个线程，就会快 8 倍吗？","body":"在启用全局解释器锁（GIL）的 CPython 中，同一个解释器通常只允许一个线程执行 Python 字节码。许多阻塞 I/O 操作会释放这把锁，部分原生计算库也能在释放锁后并行运算。判断能否利用多核，要看时间花在什么代码上，以及解释器是否启用了 GIL。","try":"打开实验 4，分别圈出 time.sleep 和 _count_scores 中的循环。预测哪一个主要占用 CPU，再比较主线程上的闹钟延迟。","check":"假设禁用了 GIL，在唯一的事件循环线程里连续计算 100 毫秒，其他协程能准时醒来吗？","answer":"没有保证。这个线程仍然在跑计算，循环无法同时执行其他回调。GIL 影响多个线程能否同时运行 Python 字节码，事件循环响应还取决于当前任务何时让出线程。","lab":4},{"id":"2.3","title":"线程池与进程池","q":"一个旧版文件接口只能同步读取，另一个函数要在 Python 循环里给文档打分，怎么安置它们？","body":"工作池会复用一组线程或进程，超出的工作需要排队。阻塞式文件访问可以用 asyncio.to_thread 交给线程池，较重的纯 Python 计算可以交给进程池，让主线程继续处理请求。启动进程、传递参数和取回结果都有开销，小任务要先测量收益。","try":"运行实验 4，把 n 翻倍再运行一次。分别记录每项工作完成的时刻，以及本应在 20 毫秒触发的闹钟何时真正响起。","check":"进程池用了 130 毫秒，主线程只用 100 毫秒，为什么服务仍可能适合用进程池？","answer":"若进程池方案让闹钟在 20 毫秒左右响起，其他请求就有机会及时推进。单次打分多花了 30 毫秒，但减少了对其他请求的阻塞。还要看高负载时的排队和吞吐量。","lab":4},{"id":"2.4","title":"进程通信与共享内存","q":"四个进程要读取同一份大索引，能不能只传一次数据？","body":"进程间通信（IPC）可以通过管道、消息队列或共享内存完成。常用的多进程队列会把对象编码成可传输的数据，接收方再重建对象。大块只读数据也可以放到共享内存中，只传名称、偏移和长度，使用者还要商定数据格式、何时释放以及如何协调写入。","try":"假设一份 100 MB 索引要分发给四个进程。比较向每个进程发送完整副本，和只发送四条各 100 字节的共享数据描述，分别要发送多大的有效载荷。","check":"只传了 400 字节的描述信息，是否说明索引只占 400 字节内存？","answer":"完整副本的有效载荷合计 400 MB。共享方案中的描述共 400 字节，但仍要存放并初始化约 100 MB 的索引，还要计入映射等开销。节省的是重复传输和重复存储。","lab":0},{"id":"2.5","title":"竞争条件与互斥锁","q":"只有一个事件循环线程，两个用户为什么还能抢到同一份最后的额度？","body":"剩余次数为 1 时，任务 A 检查通过，随后挂起去等外部接口，任务 B 此时也看到 1，两边都可能承诺成功。这类依赖执行先后的错误叫竞争条件。在同一事件循环中，可以用 asyncio.Lock 保护检查和扣减这段共享操作，并尽量把耗时的网络调用放到锁外。","try":"写下 A 读 1、B 读 1、A 写 0、B 写 0，数一数实际放行了几次。再让每个任务读完就扣减，在两步之间不允许另一个任务进入。","check":"两个独立服务进程都创建了自己的 asyncio.Lock，能保护同一张数据库额度表吗？","answer":"不能。两把锁彼此独立。可在数据库中执行带有“余额大于零”条件的原子扣减，并根据受影响行数判断是否成功。同一进程跨线程访问共享状态时要选线程安全的同步方式。","lab":0},{"id":"2.6","title":"信号量与死锁","q":"三个名额都有人用，后面的请求就一定死锁了吗？","body":"信号量限制同时占用某种资源的任务数，名额用完后其余任务会排队，只要先进入的任务能结束并归还名额，队列就能继续推进。若 A 拿着锁甲等锁乙，B 拿着锁乙等锁甲，双方都需要对方先释放资源，就形成了死锁。统一拿锁顺序能避免这样的循环等待。","try":"运行实验 5，将 limit 从 2 改为 1，观察 D 的进入时间。再画 A 等 B、B 等 A 的两条箭头，试着要求两个任务都先拿甲再拿乙。","check":"只有一个名额，父任务占着它等待子任务完成，子任务也必须先拿这个名额，能继续吗？","answer":"两者会互相等待。父任务可以先退出占用名额的范围，再等待子任务，或者只在叶子任务真正访问下游时占用名额。单纯增加名额仍可能在更高并发下重现问题。","lab":5},{"id":"3.1","title":"async、await 与挂起","q":"为什么写完 pending = search()，查询里的第一行日志还没出现？","body":"用 async def 定义普通协程函数后，调用它只创建协程对象。直接 await 这个对象会在当前任务中推进其函数体，直到它返回、抛出异常或确实需要挂起。若等待的结果已经就绪，当前任务可以接着执行，所以看到 await 时，还要判断它等的东西当前处于什么状态。","try":"运行实验 2，找到编号 ⑦ 到 ⑨。在第二次等待已完成任务之前插入 await asyncio.sleep(0)，再看打印顺序。","check":"如果循环里连续一万次 await 同一个已经成功完成的 Task，其他任务是否必定获得执行机会？","answer":"不会。每一次都可以立即取到同一结果。明确挂起当前任务的 asyncio.sleep(0) 能给其他任务运行机会，但长时间计算仍应考虑分块或交给合适的工作池。","lab":2},{"id":"3.2","title":"Future、Task 与回调","q":"底层闹钟到点调用一个函数，上层协程如何用 await 等到这个时间值？","body":"Future 用来表示将来才能确定的结果。事件循环可以先创建 Future，定时回调触发时再用 set_result 填入时间值，等待者随后有机会恢复。Task 也能被等待，还负责驱动一个协程执行并记录它的返回值、异常或取消状态。","try":"读实验 4 的 observe 函数，按顺序找出 create_future、call_later、set_result 和 await alarm。把闹钟从 0.020 秒调到 0.050 秒，比较实际触发时间。","check":"任务完成后两个地方先后 await 同一个 Task，查询会再执行一次吗？","answer":"不会。成功完成的 Task 会保留结果，两个等待者都可以取回它。已执行完的原始协程对象不能直接再用一次，想重新查询应重新调用协程函数。","lab":4},{"id":"3.3","title":"事件循环与调度延迟","q":"A 的数据在第 5 毫秒就能读取，为什么要到第 101 毫秒才开始处理？","body":"事件循环处理网络通知、到期的定时器和就绪队列中的回调。一个任务从第 1 毫秒起连续占用线程 100 毫秒，循环在此期间无法处理新通知，也无法恢复其他任务。定时探针用实际唤醒时刻减去计划时刻，能反映循环响应是否及时。","try":"运行实验 3，比较三种模式的偏差。保持 B 的用时不变，把 A 的 target 从 0.005 改到 0.120，观察原先的大偏差是否仍存在。","check":"数据库报告执行用了 5 毫秒，接口总耗时 101 毫秒，可以直接断定调度延迟为 96 毫秒吗？","answer":"还缺少证据。只有确认本地数据就绪和协程实际恢复的时刻，才能算出这两点之间的等待。总耗时还可能包括申请连接、传输、解析等阶段，定时探针也只提供旁证。","lab":3},{"id":"3.4","title":"I/O 多路复用","q":"有 1,000 条连接在等回复，线程如何知道该先读哪几条？","body":"应用可以把多条连接交给操作系统统一检查，等到某些连接可读或可写时再处理。Linux 常用 epoll，macOS 常用 kqueue，Python 的 selectors 模块封装了这些机制。可读只表示现在可以尝试读取，可能只到了一部分数据，也可能遇到连接关闭。","try":"在 Python 交互环境依次输入 import selectors 和 print(selectors.DefaultSelector.__name__)，查看当前系统选择的默认实现。","check":"协议声明正文有 1,000 字节。第一次收到可读通知后只读到 400 字节，下一步怎么办？","answer":"保留这 400 字节，继续非阻塞读取。如果暂时没有数据，就等下一次可读通知。收满剩下的 600 字节后才能按完整正文处理，若提前关闭则要处理消息不完整。","lab":0},{"id":"3.5","title":"调度和汇总多个任务","q":"向量查询先发出，关键词查询先完成，返回的结果列表里谁排第一？","body":"asyncio.create_task 将协程交给事件循环调度，并返回可保存的任务对象。asyncio.gather 能并发调度传入的协程，成功时按传入顺序汇总结果。默认情况下，一个任务抛出的首个异常会传给等待者，其他任务仍可能继续运行。","try":"打开实验 7，只把并发分支改为 await asyncio.gather(vector, keyword)。观察两路状态的排列和去重后的文档顺序，再对比耗时。","check":"两路查询必须一起成功，其中一路遇到普通异常，希望另一条也尽快停止，用什么方式管理？","answer":"Python 3.11 起可把两个任务放在同一个 asyncio.TaskGroup 中。一个子任务因普通异常失败后，任务组会请求取消其余任务，等待清理并汇总异常。若允许降级，要明确哪些错误可以转为空结果。","lab":7},{"id":"3.6","title":"超时、取消与清理","q":"接口设了 100 毫秒超时，为什么 190 毫秒后才开始查数据库？","body":"超时的覆盖范围取决于计时从哪里开始，若拿到名额后才进入 asyncio.timeout，先前的排队时间就没算进去。到期时它会请求取消当前任务，协程应通过 finally 或上下文管理器清理资源，通常让取消异常继续传播，再在超时范围外捕获 TimeoutError。","try":"将实验 5 的 limit 改为 1，按 A、B、C、D 的顺序估算 D 的开始时刻。再设想从提交开始给每个请求总共 100 毫秒，标出 D 能否进入。 在实验里的计时方式下，D 约在第 40 + 100 + 50 = 190 毫秒进入。如果排队也计时，它会先超时。","check":"本地已经捕获超时异常，是否能马上断定下游写入失败并重试？","answer":"不能。取消本地等待时，远端可能已经写入，只是确认消息还没到。应先用请求标识查结果或让下游去重。若要控制总耗时，计时范围应包括排队，并给取消清理留出余量。","lab":5},{"id":"4.1","title":"从 WSGI、ASGI 到 FastAPI","q":"把查询接口改成 async def，为什么其他请求仍会卡住？","body":"服务器负责收发网络数据，框架负责找到对应的业务函数。WSGI 用同步调用衔接两者，ASGI 允许应用异步收发事件，Uvicorn 和 FastAPI 就这样配合。FastAPI 会把普通 def 路由交给线程池，但你在异步路由里直接调用的同步函数仍会占住当前线程。","try":"在纸上写出三种调用。普通 def 路由读文件，异步路由直接读文件，异步路由用 await asyncio.to_thread(read_file) 读文件。圈出读文件时占用事件循环线程的那一种。","check":"如果只把同步读文件的代码搬到名为 load_data 的普通函数中，再从异步路由直接调用，能解决阻塞吗？","answer":"不能。直接调用只改变代码的组织方式，工作还在同一线程上。可以调用异步接口，或像实验中那样把阻塞 I/O 交给线程池，再等待结果。","lab":4},{"id":"4.2","title":"Worker 进程与资源预算","q":"启动 4 个 Web worker，能同时处理的请求就只有 4 个吗？","body":"以 Uvicorn 的多个工作进程为例，一个 worker 可以用事件循环交替服务许多请求。各进程通常各有内存、连接池和并发限制，增加进程会增加资源需求。即使某个进程卡住，其他进程也可能继续工作，但它们仍可能争抢同一个下游服务。","try":"假设 4 个进程各自独占 300 MB 内存、最多开 12 条数据库连接，禁止额外连接。算出总内存和最大连接数，再改为 6 个进程。","check":"数据库只留了 60 个连接名额给这套应用，6 个进程都沿用原配置会怎样？","answer":"4 个进程合计占用 1200 MB，最多 48 条连接。6 个进程合计占用 1800 MB，最多 72 条，满载时可能超出 12 条。若平均分配，每进程最多 10 条，实际还要考虑重启时新旧进程短暂共存。","lab":0},{"id":"4.3","title":"连接池为何偏向慢实例","q":"三台后端中 C 最慢，为什么下一次请求还容易发给它？","body":"连接池把已建立的连接留给后续请求复用。Habitat 团队曾观察到，一批请求结束后，慢实例的连接最后归还，后进先出策略又优先借走它，可能让负载进一步集中。先进先出可以打断这个循环，但后进先出在低峰也能让多余连接闲置，便于回收。","try":"把三张纸写成 A、B、C，按这个顺序归还连接。此后三次请求逐个到来，每次用完就把纸放回队尾。分别从队尾和队首借，写出命中顺序。","check":"两种借法各命中谁？如果下一笔到达时 C 还没归还呢？","answer":"从队尾借是 C、C、C，从队首借是 A、B、C。若 C 还在使用，池就无法把它借出。这个现象依赖归还时机、请求节奏以及连接是否固定指向同一实例。","lab":0},{"id":"4.4","title":"分清 HTTP、数据库和 Redis 的等待","q":"数据库执行只用 5 ms，为什么调用数据库的代码花了 85 ms？","body":"访问模型的 HTTP 客户端、数据库驱动和 Redis 客户端都可能各自管理连接池。借不到连接时，有的客户端会排队，有的会直接报错。把申请连接、拿到连接、发出请求、收到结果和归还连接分开计时，才能知道在哪一层等得最久。","try":"画一条时间线。第 0 ms 申请数据库连接，第 80 ms 拿到并立即发出查询，第 85 ms 取回结果，第 285 ms 等模型调用结束后才归还连接。","check":"这个请求等连接多久、占用连接多久？若已读完结果并结束事务，提前归还能省下多少占用时间？","answer":"排队 80 ms，持有 285 − 80 = 205 ms。若在第 85 ms 归还，只持有 5 ms，其他请求就有机会提前 200 ms 获得连接。当前请求仍要等模型完成。","lab":0},{"id":"4.5","title":"用 Celery 管理后台任务","q":"上传文档后接口已经返回，服务重启了，谁来把剩下的页面处理完？","body":"进程内创建的任务可能随进程退出而消失。用 Celery 时，接口可以把任务交给消息代理，后台 worker 再取出执行，用户通过任务编号查看进度。消息持久化、确认时机和重试配置影响故障后的行为，写入结果时还要允许同一任务安全地再执行一次。","try":"模拟文件 F 的第 2 版共有 3 页。第 2 页写入后程序中断，重跑时又写了一次第 2 页。比较每次直接新增和按文件、版本、页码更新两种结果。","check":"为什么只拿文件编号和页码做唯一键仍有风险？","answer":"重复新增会留下 4 条记录，使用文件、版本、页码作为唯一键并原子更新后仍为 3 条。若没有版本号，迟到的旧任务可能覆盖新版同一页。重复执行后结果仍正确，这就是这里需要的幂等性。","lab":0},{"id":"4.6","title":"限流、背压、熔断与降级","q":"系统每秒只能处理 80 个请求，却持续收到 120 个，排队能解决吗？","body":"限流控制进入的速率，限并发控制同一时刻的工作数。队列满时让上游放慢提交叫背压，若下游持续出错，熔断器可暂时停止调用，稍后再用少量请求探测恢复情况。业务允许时可以降级，比如暂停重排，保留原始检索结果并说明差异。","try":"假设请求均匀到达，队列起初为空，最多排 200 个。到达和处理速率保持不变，估算多久排满。然后把实验中的并发名额从 2 改成 1，观察等待时间。","check":"把队列上限加到 400，能长期接下每秒 120 个请求吗？","answer":"每秒积压 120 − 80 = 40 个，容量 200 约 5 秒排满，容量 400 约 10 秒排满。持续超载时要减少进入量、降低每次工作的成本或增加实际处理能力。","lab":5},{"id":"5.1","title":"延迟、吞吐量与 P99","q":"两个版本每秒都完成 100 次请求，用户感受到的速度就一样吗？","body":"吞吐量表示单位时间完成多少次，延迟表示一次请求从开始到结束花多久。P50、P95 和 P99 分别看按耗时排序后不同位置的样本。比较版本时要统一计时边界、流量和请求类型，同时统计超时与失败，避免只看成功请求就以为整体变快了。","try":"在 10 秒完成的 1000 次请求里，快请求耗时 20 ms，慢请求耗时 500 ms。把慢请求数从 9 改为 10，再改为 11，用最近秩法找第 990 个值。","check":"慢请求从 9 个变成 11 个时，吞吐量、平均延迟和 P99 各怎么变？","answer":"吞吐量仍是每秒 100 次。均值从 24.32 增至 25.28 ms，P99 从 20 跳到 500 ms。恰好 10 个慢请求时仍有 990 个快请求，第 990 个值还是 20 ms。不同监控工具采用的估计方法可能不同。","lab":6},{"id":"5.2","title":"测量事件循环延迟","q":"CPU 使用率很低，为什么定时任务仍会迟到？","body":"给事件循环安排一个定时回调，用同一单调时钟记录计划时刻和实际执行时刻，两者的差反映这次唤醒的偏差。同步等待、连续计算、过多就绪任务或系统调度都可能让它迟到。可以按 worker 记录偏差分布，再用 asyncio 调试模式查耗时较长的回调。","try":"运行实验，把计划唤醒时间从 5 ms 改到 120 ms，保持后台任务从约 1 ms 开始并持续 100 ms。比较两次同步等待的偏差。","check":"第一次迟到约 96 ms，第二次几乎准时，能断言第二次没有阻塞吗？","answer":"不能。阻塞可能在第 101 ms 左右就结束了，第二个闹钟到期时刚好没有撞上。单次采样会漏掉短暂阻塞，需要连续采样，再结合相同时间段的请求记录判断。","lab":3},{"id":"5.3","title":"性能剖析与 CPU 火焰图","q":"火焰图上最宽的函数，一定是最该改的那一行吗？","body":"性能剖析（profiling）可以定期采集正在执行的调用栈。典型 CPU 火焰图中，纵向表示调用层级，横向宽度反映该调用路径出现的样本数，左右位置不代表先后时间。父函数的宽度包含子调用，排查时要分清函数本身和它调用的代码各占多少。","try":"假设采到 1000 个 CPU 样本，其中 600 个经过 parse，包含 450 个进入 decode 的样本。其余 150 个停在 parse 自身。画出上下两层的相对宽度。","check":"可以把 60% 和 45% 相加，得出解析占用了 105% 的 CPU 吗？","answer":"不可以。decode 的 450 个样本已经包含在 600 个之内，parse 自身占全部样本的 15%。若请求主要在等连接，CPU 火焰图可能看不出来，还要查看等待时间。","lab":0},{"id":"5.4","title":"用 OpenTelemetry 追踪一次请求","q":"两路检索各花 60 和 120 ms，为什么整次检索只花了 120 ms？","body":"一条 Trace 记录一次请求经过的操作，每个 Span 描述一段工作及其起止时间。用 OpenTelemetry 传递追踪上下文，能把网关、连接池和检索服务的记录串起来。分析时要找决定完成时刻的依赖路径，几段重叠的等待不能直接相加。","try":"画出一次 220 ms 的请求。前 20 ms 做鉴权，随后两路检索同时启动，分别持续 60 和 120 ms。最后生成需要 80 ms，必须等两路检索都结束。","check":"把较快的检索从 60 ms 优化到 20 ms，能让这次请求更快完成吗？","answer":"在其余条件不变时不能。完成时间由 20 + max(60, 120) + 80 = 220 ms 决定。把较慢一路降到 80 ms，才会把总时间降至 180 ms。这里假定两路互不争抢资源。","lab":7},{"id":"5.5","title":"用 Prometheus 和 Grafana 看全局","q":"两个实例分别报出 20 和 500 ms 的 P99，整个服务的 P99 是 260 ms 吗？","body":"可以用 Prometheus 采集请求计数、正在排队的数量和延迟直方图，再用 Grafana 把它们放在同一时间轴。跨实例分析经典直方图时，先按相同时间窗和桶边界合并各桶的计数增量或速率，再估算分位数。实例的 P99 本身无法还原总体分布。","try":"实例 A 的 995 次请求都用 20 ms，实例 B 的 5 次请求都用 500 ms。先用原始样本手算总体 P99，再把两者的请求数互换。","check":"两轮里每台实例的 P99 都没变，为什么总体 P99 会变？","answer":"合并后都要找第 990 个值。第一轮有 995 个快请求，P99 是 20 ms。第二轮只有 5 个快请求，P99 是 500 ms。简单平均两台实例的 P99 会丢掉请求量和分布信息。","lab":6},{"id":"5.6","title":"用 Locust 或 k6 设计压测","q":"为什么固定 100 个虚拟用户压测，服务一变慢，发出的请求反而少了？","body":"用 Locust 模拟固定用户时，每个用户可以等上一轮结束、停顿后再发下一轮。k6 的到达率执行器可以按目标速率启动迭代，适合观察外部请求持续涌入的情况。测试要记录实际发出量、漏发的迭代、成功率和尾延迟，同时确认压测机还有余力。","try":"每轮只发一次请求，100 个用户各自在完成后停 0.5 秒。先假设每次响应需 0.5 秒，再改成 1.5 秒。手算两种稳定状态下每秒能发多少请求。","check":"若目标是观察持续每秒 100 次到达时队列会不会增长，该怎样补做实验？","answer":"固定用户时每轮分别用 1 秒和 2 秒，发送速率约从每秒 100 次降到 50 次。可在隔离测试环境用固定到达率，每次迭代发一个请求，配足虚拟用户并核对实际到达速率，再观察队列和失败率。","lab":0},{"id":"6.1","title":"并发执行知识库混合检索","q":"关键词检索和向量检索都需要用户权限，哪一步应该先做？","body":"先确定用户和可访问文件范围，再把相同的权限条件交给两路检索。若 BM25 只需要关键词，便可与查询向量的生成同时开始，向量检索则必须等向量生成。合并时按文档版本和页码等稳定标识去重，保留来源，才能说明每段答案引用了哪一页。","try":"假设权限检查 20 ms，BM25 检索 60 ms，生成查询向量 40 ms，向量检索 120 ms，合并耗时忽略，最终生成 80 ms。画出依赖关系并估算总时间。","check":"为什么算成 20 + max(60, 40, 120) + 80 会低估延迟？","answer":"生成查询向量与向量检索有先后依赖，应先加成 160 ms。两条路径并发后总时间约 20 + max(60, 160) + 80 = 260 ms。实验 7 把生成查询向量的部分省略了。","lab":7},{"id":"6.2","title":"给排队和检索分配时间","q":"整次请求最多 300 ms，已经排队 90 ms，还能给检索 200 ms 吗？","body":"入口记录统一截止时刻，后续步骤按剩余时间安排，申请并发名额和连接的等待也要计入。如果允许用单路材料回答，可以在向量服务超时时保留关键词结果，并说明材料缺失。若权限检查失败或任务必须核对完整证据，就应停止并说明原因。","try":"总预算 300 ms，已排队 90 ms，预留生成 100 ms、回传 20 ms。两路检索现在同时开始，关键词用 60 ms，向量用 120 ms。手算两路各自能用多少时间。","check":"如果必须同时拿到两路结果，能否靠并发满足这个预算？","answer":"检索阶段只剩 300 − 90 − 100 − 20 = 90 ms。两路可共享这 90 ms 的时间窗，关键词能完成，向量来不及。必须等齐时总计约 330 ms，需要降低耗时或明确告知超时。","lab":5},{"id":"6.3","title":"把 PDF 入库拆成异步流水线","q":"有人上传 500 页 PDF，怎样避免其他用户的提问也跟着变慢？","body":"上传接口先保存文件、记录版本、提交任务并返回编号。后台进程按页解析和分块，批量调用向量服务，最后写入索引。各阶段用有上限的队列衔接，写入时记录进度并允许安全重试，等新版数据完整后再切换查询版本，避免用户检索到半份文档。","try":"把每页看成一个工作单元。解析每秒产出 20 页，向量服务每秒只能处理 10 页，两阶段之间最多缓存 50 页。假设同时开始、速度均匀，估算何时排满。","check":"单独把解析提速到每秒 40 页，能让这份文件更快完成向量化吗？","answer":"原先每秒积压 10 页，约 5 秒排满。提速后每秒积压 30 页，约 1.67 秒排满。向量化 500 页仍至少需要 50 秒，应该优先检查向量服务的批量处理效率和可用容量。","lab":0},{"id":"6.4","title":"流式生成与首个 token","q":"用户很快看到第一个字，为什么仍要等十几秒才能读完？","body":"流式响应可以通过 SSE 等方式分批发送内容。要分开记录从发问到首个有效 token 的时间、后续 token 间隔和完整响应时间，别把连接建立或心跳当成正文。客户端读取较慢时要限制缓冲区，断开时应尽量取消上游生成并释放占用的资源。","try":"假设首个 token 在第 0.8 秒到达，随后每隔 0.05 秒到达一个，总共 201 个。先算用户等多久读完，再把首个 token 时间减到 0.3 秒。","check":"把首个 token 提前半秒，与把后续间隔减半，哪个更能缩短这次完整响应？","answer":"201 个 token 之间有 200 段间隔，原来共 0.8 + 200 × 0.05 = 10.8 秒。只提前首个 token 后是 10.3 秒，只缩短间隔后是 5.8 秒。后者更影响长回答的总耗时。","lab":0},{"id":"6.5","title":"估算 1000 并发需要多少容量","q":"1000 个正在处理或排队的请求，相当于每秒 1000 次吗？","body":"在长期稳定、统计范围相同的系统中，利特尔法则把三个平均数联系起来。平均在途请求数等于每秒平均完成量乘以平均停留秒数，停留时间包括排队。容量估算还要继续拆到每个下游，考虑一次提问会触发几次调用，以及每次占用资源多久。","try":"平均在途 1000 个请求，平均停留 2 秒。每次提问调用同一个检索服务 2 次，每次独占一个名额 80 ms。估算每秒提问量、下游每秒调用量和平均占用名额。","check":"下游提供 80 个名额，就能承诺 1000 并发下的 P99 吗？","answer":"平均每秒完成 1000 ÷ 2 = 500 次提问，下游每秒 1000 次调用，平均占用 1000 × 0.08 = 80 个名额。只配 80 个几乎没有余量，波动会造成排队。均值也推不出 P99，还需要压测。","lab":0},{"id":"6.6","title":"结课诊断与模型推理扩展","q":"Agent 首个 token 越来越慢，是该加 Web worker，还是该调模型服务？","body":"把客户端、应用和推理服务的时间线对齐，先分清排队、检索、模型处理输入和逐步生成各占多久。模型处理输入叫预填充，之后逐步生成叫解码。对比相同输入输出长度的压测结果，再决定要不要研究批处理、存储已处理上下文的键值缓存（KV Cache）或 GPU、NPU 利用率。","try":"对比两条示例请求。两次检索都用 100 ms，模型排队从 50 增至 650 ms，预填充都用 200 ms，其余首个 token 前的耗时都为 50 ms。应用事件循环偏差均低于 3 ms。","check":"首个 token 慢了多少？下一轮只改一个变量，你会改什么、记录什么？","answer":"两次首个 token 分别约为 400 和 1000 ms，增加的 600 ms 落在模型排队阶段。可固定模型、硬件、输入输出长度和请求分布，只改变到达速率，记录排队、首个 token、生成间隔、吞吐和失败率，再判断是否出现容量瓶颈。","lab":0}]</script>
+<script id="labsrc" type="text/plain">IyEvdXNyL2Jpbi9lbnYgcHl0aG9uMwoiIiJQeXRob24g5bm25Y+R5YWl6ZeoIHwg5LuO5Lik5qyh5qOA57Si5YiwIEFnZW50IOWTjeW6lOW7tui/nwoK6ZyA6KaBIFB5dGhvbiAzLjExIOaIluabtOaWsOeJiOacrO+8jOWPqueUqOagh+WHhuW6k+OAguS/neWtmOS4uiAucHkg5paH5Lu277yM5Zyo57uI56uv5Lit6L+Q6KGM44CCCk1hYyAvIExpbnV4ICAgIHB5dGhvbjMgYXN5bmNpb19sYWIucHkgMQpXaW5kb3dzICAgICAgICBweSAtMyBhc3luY2lvX2xhYi5weSAxCgrmiormlbDlrZfmjaLmiJAgMeKAkzcg6YCJ5oup6K++56iL44CC5YqgIC0tY29kZSDnnIvmnKzor77nmoTlh73mlbDvvIzliqAgLS1hbnN3ZXIg55yL5o6o55CG44CCCueUqCBsaXN0IOeci+ivvueoi+ebruW9le+8jOeUqCBhbGwg6LeR5a6M5pW05aWX44CC5q+P5LiA6K++6YO95Y+v5Lul5Y2V54us6L+Q6KGM44CCCuWcqOe7iOerr+WNleeLrOi/kOihjOS4gOivvuS8muaaguWBnO+8jOaWueS+v+WFiOmihOa1i++8jOaMieWbnui9pue7p+e7reOAguaJgOacieacjeWKoemDveaYr+aooeaLn+eahO+8jArlj6rlnKjmnKzmnLrorqHnrpflkozorqHml7bvvIzkuI3orr/pl67nvZHnu5zjgIHmlbDmja7lupPmiJbnnJ/lrp7kuJrliqHmlbDmja7jgIIKIiIiCmltcG9ydCBhcmdwYXJzZQppbXBvcnQgYXN5bmNpbwppbXBvcnQgaW5zcGVjdAppbXBvcnQgbWF0aAppbXBvcnQgbXVsdGlwcm9jZXNzaW5nCmltcG9ydCBzdGF0aXN0aWNzCmltcG9ydCBzeXMKaW1wb3J0IHRpbWUKZnJvbSBjb25jdXJyZW50LmZ1dHVyZXMgaW1wb3J0IFByb2Nlc3NQb29sRXhlY3V0b3IKCmlmIHN5cy52ZXJzaW9uX2luZm8gPCAoMywgMTEpOgogICAgcmFpc2UgU3lzdGVtRXhpdCgi6K+35L2/55SoIFB5dGhvbiAzLjExIOaIluabtOaWsOeJiOacrOOAgiIpCgoKIyDnrKwgMSDor74gICDlhYjnnIvkuKTmrKHnrYnlvoXog73kuI3og73ph43lj6DjgIIKYXN5bmMgZGVmIGxlc3NvbjEoKToKICAgIGFzeW5jIGRlZiBzZWFyY2gobmFtZSwgZGVsYXkpOgogICAgICAgIHByaW50KGYiICB7KHRpbWUucGVyZl9jb3VudGVyKCkgLSBzdGFydCkqMTAwMDo2LjFmfSBtcyAgIOWPkeWHuntuYW1lfeivt+axgiIpCiAgICAgICAgYXdhaXQgYXN5bmNpby5zbGVlcChkZWxheSkgICMg5qih5ouf562J5b6F6L+c56uv57uT5p6c77yM5b2T5YmN5Lu75Yqh5oyC6LW3CiAgICAgICAgcHJpbnQoZiIgIHsodGltZS5wZXJmX2NvdW50ZXIoKSAtIHN0YXJ0KSoxMDAwOjYuMWZ9IG1zICAg5pS25Yiwe25hbWV957uT5p6cIikKCiAgICBrZXl3b3JkLCB2ZWN0b3IgPSAwLjEwMCwgMC4yMDAgICMg5Y2V5L2N5piv56eSCiAgICBwcmludCgi6YCQ5Liq5p+l6K+iIikKICAgIHN0YXJ0ID0gdGltZS5wZXJmX2NvdW50ZXIoKQogICAgYXdhaXQgc2VhcmNoKCLlhbPplK7or40iLCBrZXl3b3JkKQogICAgYXdhaXQgc2VhcmNoKCLlkJHph48iLCB2ZWN0b3IpCiAgICBwcmludChmIiAg5oC76ICX5pe257qmIHsodGltZS5wZXJmX2NvdW50ZXIoKS1zdGFydCkqMTAwMDouMWZ9IG1zIikKCiAgICBwcmludCgi5ZCM5pe26LCD5bqm5Lik5Liq54us56uL5p+l6K+iIikKICAgIHN0YXJ0ID0gdGltZS5wZXJmX2NvdW50ZXIoKQogICAgYXdhaXQgYXN5bmNpby5nYXRoZXIoc2VhcmNoKCLlhbPplK7or40iLCBrZXl3b3JkKSwgc2VhcmNoKCLlkJHph48iLCB2ZWN0b3IpKQogICAgcHJpbnQoZiIgIOaAu+iAl+aXtue6piB7KHRpbWUucGVyZl9jb3VudGVyKCktc3RhcnQpKjEwMDA6LjFmfSBtcyIpCgoKIyDnrKwgMiDor74gICDlhYjliJvlu7rljY/nqIvvvIzlho3osIPluqbjgILpu5jorqTku7vliqHlt6XljoLkuIvop4Llr5/ovpPlh7rpobrluo/jgIIKYXN5bmMgZGVmIGxlc3NvbjIoKToKICAgIGFzeW5jIGRlZiBzZWFyY2goKToKICAgICAgICBwcmludCgi4pGiIOafpeivouWHveaVsOW8gOWni+aJp+ihjCIpCiAgICAgICAgYXdhaXQgYXN5bmNpby5zbGVlcCgwLjAyMCkKICAgICAgICBwcmludCgi4pGkIOafpeivouaLv+WIsOe7k+aenCIpCiAgICAgICAgcmV0dXJuIDMKCiAgICBwZW5kaW5nID0gc2VhcmNoKCkKICAgIHByaW50KCLikaAg5Y+q6LCD55SoIHNlYXJjaCgp77yM5b6X5YiwIiwgdHlwZShwZW5kaW5nKS5fX25hbWVfXykKICAgIHRhc2sgPSBhc3luY2lvLmNyZWF0ZV90YXNrKHBlbmRpbmcpCiAgICBwcmludCgi4pGhIOW3suS6pOe7meS6i+S7tuW+queOr+iwg+W6pu+8jOW+l+WIsCIsIHR5cGUodGFzaykuX19uYW1lX18pCiAgICBhd2FpdCBhc3luY2lvLnNsZWVwKDApICAjIOaYjuehruaMgui1t+W9k+WJjeS7u+WKoe+8jOe7meWFtuS7luS7u+WKoeS4gOasoei/kOihjOacuuS8mgogICAgcHJpbnQoIuKRoyDkuLvku7vliqHmgaLlpI3vvIzlvIDlp4vnrYnku7vliqHnu5PmnpwiKQogICAgaGl0cyA9IGF3YWl0IHRhc2sKICAgIHByaW50KGYi4pGlIOW+l+WIsCB7aGl0c30g5p2h5ZG95LitIikKCiAgICBhc3luYyBkZWYgb3RoZXIoKToKICAgICAgICBwcmludCgi4pGoIOWPpuS4gOS4quS7u+WKoeW8gOWni+aJp+ihjCIpCgogICAgYW5vdGhlciA9IGFzeW5jaW8uY3JlYXRlX3Rhc2sob3RoZXIoKSkKICAgIHByaW50KCLikaYg5YaN562J5LiA5qyh5bey5a6M5oiQ55qE5Lu75YqhIikKICAgIGFnYWluID0gYXdhaXQgdGFzayAgIyDlt7LmnInnu5PmnpzvvIzmnKzmrKEgYXdhaXQg5peg6aG75oyC6LW3CiAgICBwcmludChmIuKRpyDnm7TmjqXmi7/lm54ge2FnYWlufSDmnaHvvIzmn6Xor6Llh73mlbDmsqHmnInph43ot5EiKQogICAgYXdhaXQgYW5vdGhlcgoKCiMg56ysIDMg6K++ICAgQSDopoHmjInml7bphpLmnaXvvIxCIOWcqOWQjOS4gOS4quS6i+S7tuW+queOr+mHjOWBmuWPpuS4gOS7tuS6i+OAggphc3luYyBkZWYgbGVzc29uMygpOgogICAgdGFyZ2V0LCBvZmZzZXQsIGR1cmF0aW9uID0gMC4wMDUsIDAuMDAxLCAwLjEwMAoKICAgIGFzeW5jIGRlZiBwcm9iZSgpOgogICAgICAgIHN0YXJ0ID0gdGltZS5wZXJmX2NvdW50ZXIoKQogICAgICAgIGF3YWl0IGFzeW5jaW8uc2xlZXAodGFyZ2V0KQogICAgICAgIGVsYXBzZWQgPSB0aW1lLnBlcmZfY291bnRlcigpIC0gc3RhcnQKICAgICAgICBwcmludChmIiAgQSDpooTlrpoge3RhcmdldCoxMDAwOi4wZn0gbXMg5ZCO6YaS5p2l77yM5a6e6ZmFIHtlbGFwc2VkKjEwMDA6LjFmfSBtc++8jCIKICAgICAgICAgICAgICBmIuWBj+W3riB7KGVsYXBzZWQtdGFyZ2V0KSoxMDAwOisuMWZ9IG1zIikKCiAgICBhc3luYyBkZWYgYmFja2dyb3VuZChtb2RlKToKICAgICAgICBhd2FpdCBhc3luY2lvLnNsZWVwKG9mZnNldCkKICAgICAgICBpZiBtb2RlID09ICLlvILmraXnrYnlvoUiOgogICAgICAgICAgICBhd2FpdCBhc3luY2lvLnNsZWVwKGR1cmF0aW9uKQogICAgICAgIGVsaWYgbW9kZSA9PSAi5ZCM5q2l562J5b6FIjoKICAgICAgICAgICAgdGltZS5zbGVlcChkdXJhdGlvbikgICMg5pWF5oSP6Zi75aGe77yM6KeC5a+f5Y+m5LiA6aG55Lu75Yqh5Y+X5L2V5b2x5ZONCiAgICAgICAgZWxzZToKICAgICAgICAgICAgZGVhZGxpbmUgPSB0aW1lLnBlcmZfY291bnRlcigpICsgZHVyYXRpb24KICAgICAgICAgICAgd2hpbGUgdGltZS5wZXJmX2NvdW50ZXIoKSA8IGRlYWRsaW5lOgogICAgICAgICAgICAgICAgcGFzcyAgIyDmlYXmhI/orqkgQ1BVIOW/meS4gOWwj+auteaXtumXtO+8jOacn+mXtOS4jeaMgui1twoKICAgIGZvciBtb2RlIGluICgi5byC5q2l562J5b6FIiwgIuWQjOatpeetieW+hSIsICLov57nu63orqHnrpciKToKICAgICAgICBwcmludChmIkIg5Zyo57qmIHtvZmZzZXQqMTAwMDouMGZ9IG1zIOaXtuW8gOWni3ttb2Rlfe+8jOaMgee7ree6piB7ZHVyYXRpb24qMTAwMDouMGZ9IG1zIikKICAgICAgICBhd2FpdCBhc3luY2lvLmdhdGhlcihwcm9iZSgpLCBiYWNrZ3JvdW5kKG1vZGUpKQogICAgcHJpbnQoIui/memHjOWPqua1iyBBIOaBouWkjeeahOaXtuWIu+OAguaVtOe7hOS7u+WKoei/mOmcgOetiSBCIOWujOaIkOOAguiuoeaXtuWBj+W3ruS5n+WPr+iDveWMheWQq+ezu+e7n+iwg+W6puetieW8gOmUgOOAgiIpCgoKZGVmIF9jb3VudF9zY29yZXMobik6CiAgICAiIiLmqKHmi5/nuq8gUHl0aG9uIOaJk+WIhuOAguWtkOi/m+eoi+mcgOimgeiDveaMieWQjeWtl+WvvOWFpei/meS4qumhtuWxguWHveaVsOOAgiIiIgogICAgdG90YWwgPSAwCiAgICBmb3IgaSBpbiByYW5nZShuKToKICAgICAgICB0b3RhbCArPSBpICUgOTcKICAgIHJldHVybiB0b3RhbAoKCmFzeW5jIGRlZiBsZXNzb240KCk6CiAgICBsb29wID0gYXN5bmNpby5nZXRfcnVubmluZ19sb29wKCkKICAgIG4gPSAyXzUwMF8wMDAKCiAgICBhc3luYyBkZWYgb2JzZXJ2ZShtb2RlKToKICAgICAgICBhbGFybSA9IGxvb3AuY3JlYXRlX2Z1dHVyZSgpCiAgICAgICAgc3RhcnQgPSBsb29wLnRpbWUoKQogICAgICAgIGxvb3AuY2FsbF9sYXRlcigwLjAyMCwgbGFtYmRhOiBhbGFybS5zZXRfcmVzdWx0KGxvb3AudGltZSgpKSkKICAgICAgICBpZiBtb2RlID09ICLkuLvnur/nqIvnrYnlvoUiOgogICAgICAgICAgICB0aW1lLnNsZWVwKDAuMTAwKSAgIyDmqKHmi5/lj6rog73lkIzmraXosIPnlKjnmoTpmLvloZ4gSS9PCiAgICAgICAgZWxpZiBtb2RlID09ICLnur/nqIvmsaDnrYnlvoUiOgogICAgICAgICAgICBhd2FpdCBhc3luY2lvLnRvX3RocmVhZCh0aW1lLnNsZWVwLCAwLjEwMCkKICAgICAgICBlbGlmIG1vZGUgPT0gIuS4u+e6v+eoi+iuoeeulyI6CiAgICAgICAgICAgIF9jb3VudF9zY29yZXMobikKICAgICAgICBlbHNlOgogICAgICAgICAgICBhd2FpdCBsb29wLnJ1bl9pbl9leGVjdXRvcihwb29sLCBfY291bnRfc2NvcmVzLCBuKQogICAgICAgIGVsYXBzZWQgPSAobG9vcC50aW1lKCkgLSBzdGFydCkgKiAxMDAwCiAgICAgICAgZmlyZWQgPSAoKGF3YWl0IGFsYXJtKSAtIHN0YXJ0KSAqIDEwMDAKICAgICAgICBwcmludChmIiAge21vZGV9ICDlt6XkvZzogJfml7Yge2VsYXBzZWQ6Ni4xZn0gbXMgIOmXuemSn+WcqOesrCB7ZmlyZWQ6Ni4xZn0gbXMg5ZON6LW3IikKCiAgICAjIOWFiOWQr+WKqOW3peS9nOi/m+eoi++8jOS4jeaKiummluasoeWQr+WKqOeahOW8gOmUgOiuoeWFpeWvueavlOOAggogICAgd2l0aCBQcm9jZXNzUG9vbEV4ZWN1dG9yKG1heF93b3JrZXJzPTEsIG1wX2NvbnRleHQ9bXVsdGlwcm9jZXNzaW5nLmdldF9jb250ZXh0KCJzcGF3biIpKSBhcyBwb29sOgogICAgICAgIGF3YWl0IGxvb3AucnVuX2luX2V4ZWN1dG9yKHBvb2wsIF9jb3VudF9zY29yZXMsIDEpCiAgICAgICAgZm9yIG1vZGUgaW4gKCLkuLvnur/nqIvnrYnlvoUiLCAi57q/56iL5rGg562J5b6FIiwgIuS4u+e6v+eoi+iuoeeulyIsICLov5vnqIvmsaDorqHnrpciKToKICAgICAgICAgICAgYXdhaXQgb2JzZXJ2ZShtb2RlKQogICAgcHJpbnQoIumXuemSn+iDveWQpuaMieaXtuWTje+8jOWPjeaYoOS6i+S7tuW+queOr+iDveWQpuWPiuaXtuWkhOeQhuWFtuS7luS6i+OAguWNleasoeW3peS9nOacquW/heabtOW/q+OAgiIpCiAgICBwcmludCgi5Zyo5ZCv55SoIEdJTCDnmoQgQ1B5dGhvbiDkuK3vvIzlpJrkuKrnur/nqIvpgJrluLjml6Dms5XlubbooYzmiafooYznuq8gUHl0aG9uIOWtl+iKgueggeOAgiIpCgoKYXN5bmMgZGVmIGxlc3NvbjUoKToKICAgIGxpbWl0ID0gMgogICAgcHJpbnQoZiLkuIvmuLjlkIzml7blj6/nlKjlkI3pop0ge2xpbWl0fe+8jOiOt+W+l+WQjemineWQjuiuvue9riAxMDAgbXMg6LaF5pe244CCIikKICAgIGdhdGUgPSBhc3luY2lvLlNlbWFwaG9yZShsaW1pdCkKICAgIGFjdGl2ZSA9IHBlYWsgPSAwCiAgICBzdGFydCA9IHRpbWUucGVyZl9jb3VudGVyKCkKCiAgICBhc3luYyBkZWYgcmVxdWVzdChuYW1lLCBkZWxheV9tcyk6CiAgICAgICAgbm9ubG9jYWwgYWN0aXZlLCBwZWFrCiAgICAgICAgYXN5bmMgd2l0aCBnYXRlOiAgIyDnprvlvIDml7boh6rliqjlvZLov5jlkI3pop3vvIzljbPkvb/lj5HnlJ/otoXml7bmiJblj5bmtogKICAgICAgICAgICAgYWN0aXZlICs9IDEKICAgICAgICAgICAgcGVhayA9IG1heChwZWFrLCBhY3RpdmUpCiAgICAgICAgICAgIHdhaXRlZCA9ICh0aW1lLnBlcmZfY291bnRlcigpIC0gc3RhcnQpICogMTAwMAogICAgICAgICAgICBwcmludChmIiAge25hbWV9IOWcqOesrCB7d2FpdGVkOjUuMWZ9IG1zIOi/m+WFpe+8jOWQjOaXtuWkhOeQhiB7YWN0aXZlfSDkuKoiKQogICAgICAgICAgICB0cnk6CiAgICAgICAgICAgICAgICBhc3luYyB3aXRoIGFzeW5jaW8udGltZW91dCgwLjEwMCk6CiAgICAgICAgICAgICAgICAgICAgYXdhaXQgYXN5bmNpby5zbGVlcChkZWxheV9tcyAvIDEwMDApCiAgICAgICAgICAgICAgICByZXR1cm4gZiJ7bmFtZX0g5a6M5oiQIgogICAgICAgICAgICBleGNlcHQgVGltZW91dEVycm9yOgogICAgICAgICAgICAgICAgcmV0dXJuIGYie25hbWV9IOi2heaXtiIKICAgICAgICAgICAgZmluYWxseToKICAgICAgICAgICAgICAgIGFjdGl2ZSAtPSAxCgogICAgam9icyA9IFsoIkEiLCA0MCksICgiQiIsIDE4MCksICgiQyIsIDUwKSwgKCJEIiwgNDApXQogICAgcmVzdWx0cyA9IGF3YWl0IGFzeW5jaW8uZ2F0aGVyKCoocmVxdWVzdChuYW1lLCBtcykgZm9yIG5hbWUsIG1zIGluIGpvYnMpKQogICAgcHJpbnQoIiAgIiArICLvvIwiLmpvaW4ocmVzdWx0cykpCiAgICBwcmludChmIiAg5bm25Y+R5bOw5YC8IHtwZWFrfe+8jOe7k+adn+WQjuS7jeWcqOWkhOeQhiB7YWN0aXZlfSDkuKoiKQogICAgcHJpbnQoIui2heaXtuS8muWPlua2iOacrOWcsOeahOi/measoeetieW+heOAgui/nOerr+S7u+WKoeiDveWQpuWBnOatouWPluWGs+S6juS4i+a4uOOAgiIpCgoKYXN5bmMgZGVmIGxlc3NvbjYoKToKICAgIHByaW50KCLlv6vor7fmsYLogJfml7YgMjAgbXPvvIzmhaLor7fmsYLogJfml7YgNTAwIG1z44CCIikKICAgIHByaW50KCIgIOaFouivt+axguaVsCAgICAg5Z2H5YC8ICAgICAgUDUwICAgICAgUDk1ICAgICAgUDk5ICAg77yI5q+r56eS77yJIikKICAgIGZvciBzbG93IGluICg5LCAxMSk6CiAgICAgICAgc2FtcGxlcyA9IHNvcnRlZChbMjBdICogKDEwMDAgLSBzbG93KSArIFs1MDBdICogc2xvdykKCiAgICAgICAgZGVmIHBlcmNlbnRpbGUocCk6CiAgICAgICAgICAgIHJhbmsgPSBtYXRoLmNlaWwobGVuKHNhbXBsZXMpICogcCAvIDEwMCkKICAgICAgICAgICAgcmV0dXJuIHNhbXBsZXNbcmFuayAtIDFdICAjIFB5dGhvbiDkuIvmoIfku44gMCDlvIDlp4sKCiAgICAgICAgbWVhbiA9IHN0YXRpc3RpY3MubWVhbihzYW1wbGVzKQogICAgICAgIHByaW50KGYiICB7c2xvdzo2fSAgIHttZWFuOjcuMmZ9ICB7cGVyY2VudGlsZSg1MCk6N30gIHtwZXJjZW50aWxlKDk1KTo3fSAge3BlcmNlbnRpbGUoOTkpOjd9IikKICAgIHByaW50KCJQOTkg6IO95o+Q56S65oWi6K+35rGC55qE5a2Y5Zyo44CC6KaB5om+5Yiw5Y6f5Zug77yM6L+Y5b6X55yL6K+35rGC5ZCE6Zi25q6155qE6ICX5pe244CCIikKCgphc3luYyBkZWYgbGVzc29uNygpOgogICAgYXN5bmMgZGVmIHJldHJpZXZlKG5hbWUsIGRlbGF5X21zLCBkb2NzLCBidWRnZXRfbXMpOgogICAgICAgIHRyeToKICAgICAgICAgICAgYXN5bmMgd2l0aCBhc3luY2lvLnRpbWVvdXQoYnVkZ2V0X21zIC8gMTAwMCk6CiAgICAgICAgICAgICAgICBhd2FpdCBhc3luY2lvLnNsZWVwKGRlbGF5X21zIC8gMTAwMCkgICMg5qih5ouf5aSW6YOo5qOA57Si5pyN5YqhCiAgICAgICAgICAgICAgICByZXR1cm4gZG9jcywgZiJ7bmFtZX3miJDlip8iCiAgICAgICAgZXhjZXB0IFRpbWVvdXRFcnJvcjoKICAgICAgICAgICAgcmV0dXJuIFtdLCBmIntuYW1lfei2heaXtiIKCiAgICBhc3luYyBkZWYgcnVuKGxhYmVsLCBjb25jdXJyZW50LCB2ZWN0b3JfYnVkZ2V0PTMwMCk6CiAgICAgICAgc3RhcnQgPSB0aW1lLnBlcmZfY291bnRlcigpCiAgICAgICAgIyDmr4/mrKHor7fmsYLnlKjnm7jlkIznmoTmlbDmja7lkozogJfml7bjgILliJvlu7rljY/nqIvlr7nosaHml7bvvIzmo4DntKLlsJrmnKrlvIDlp4vjgIIKICAgICAgICBrZXl3b3JkID0gcmV0cmlldmUoIuWFs+mUruivjSIsIDYwLCBbIuaWh+aho+eUsiIsICLmlofmoaPkuZkiXSwgMzAwKQogICAgICAgIHZlY3RvciA9IHJldHJpZXZlKCLlkJHph48iLCAxMjAsIFsi5paH5qGj5LmZIiwgIuaWh+aho+S4mSJdLCB2ZWN0b3JfYnVkZ2V0KQogICAgICAgIGlmIGNvbmN1cnJlbnQ6CiAgICAgICAgICAgIHJlc3VsdHMgPSBhd2FpdCBhc3luY2lvLmdhdGhlcihrZXl3b3JkLCB2ZWN0b3IpCiAgICAgICAgZWxzZToKICAgICAgICAgICAgcmVzdWx0cyA9IFthd2FpdCBrZXl3b3JkLCBhd2FpdCB2ZWN0b3JdCgogICAgICAgIG1lcmdlZCA9IGxpc3QoZGljdC5mcm9ta2V5cyhkb2MgZm9yIGRvY3MsIF8gaW4gcmVzdWx0cyBmb3IgZG9jIGluIGRvY3MpKQogICAgICAgIHN0YXR1cyA9ICLvvIwiLmpvaW4oc3RhdGUgZm9yIF8sIHN0YXRlIGluIHJlc3VsdHMpCiAgICAgICAgaWYgbWVyZ2VkOgogICAgICAgICAgICBhd2FpdCBhc3luY2lvLnNsZWVwKDAuMDgwKSAgIyDmqKHmi5/nlJ/miJDvvIzkvp3otZblt7Lnu4/lkIjlubbnmoTmnZDmlpkKICAgICAgICAgICAgb3V0Y29tZSA9ICLlj4LogIMiICsgIuOAgSIuam9pbihtZXJnZWQpCiAgICAgICAgZWxzZToKICAgICAgICAgICAgb3V0Y29tZSA9ICLmsqHmnInlj6/nlKjmnZDmlpnvvIzot7Pov4fnlJ/miJAiCiAgICAgICAgZWxhcHNlZCA9ICh0aW1lLnBlcmZfY291bnRlcigpIC0gc3RhcnQpICogMTAwMAogICAgICAgIHByaW50KGYiICB7bGFiZWx9ICB7ZWxhcHNlZDo1LjFmfSBtcyAge3N0YXR1c33vvIx7b3V0Y29tZX0iKQoKICAgIGF3YWl0IHJ1bigi5Liy6KGMIiwgRmFsc2UpCiAgICBhd2FpdCBydW4oIuW5tuWPkSIsIFRydWUpCiAgICBhd2FpdCBydW4oIumZjee6pyIsIFRydWUsIHZlY3Rvcl9idWRnZXQ9NTApCgoKIyDmr4/or77nmoTmloflrZfmnZDmlpnmlL7lnKjlrp7pqozlkI7pnaLvvIzmlrnkvr/lhYjor7vnn63lh73mlbDjgIHni6znq4vpooTmtYvjgIIKIyDkvp3mrKHmmK/kuLvpopjjgIHmpoLlv7XjgIHpooTmtYvjgIHmlLnliqjlkozlpI3nm5jjgIIKQ09VUlNFID0gWwogICAgKAogICAgICAgICLkuKTmrKHmn6Xor6Log73lkKbkuIDotbfnrYkiLAogICAgICAgICLkuIDkuKror7fmsYLkvJroirHml7bpl7TlgZrorqHnrpfvvIzkuZ/kvJrnrYnlpJbpg6jns7vnu5/lm57lpI3jgIJJL08g5oyH6L6T5YWl5LiO6L6T5Ye644CCXG4iCiAgICAgICAgIui/memHjOaKiuS4pOi3r+i/nOeoi+ajgOe0oueugOWMluaIkOS4pOasoeW8guatpeetieW+heOAguW5tuWPkeiDveiuqeS4pOauteetieW+hemHjeWPoOOAglxuIgogICAgICAgICLlubbooYzliJnlvLrosIPlpJrkuKrmiafooYzljZXlhYPlnKjlkIzkuIDml7bliLvlgZrkuovjgILov5nkuKrlrp7pqozlj6rpnIDkuIDkuKrkuovku7blvqrnjq/nur/nqIvjgIIiLAogICAgICAgICLlhbPplK7or43mn6Xor6LnlKggMTAwIG1z77yM5ZCR6YeP5p+l6K+i55SoIDIwMCBtc+OAgumAkOS4quetieWSjOS4gOi1t+etie+8jOWQhOeUqOWkmuS5he+8nyIsCiAgICAgICAgIuaKiiBrZXl3b3JkIOaUueS4uiAwLjMwMO+8jOWFiOeul+W3ruWAvOOAguWBh+WmguWQkemHj+afpeivouS+nei1luWFs+mUruivjee7k+aenO+8jOi/mOiDveS4gOi1t+W8gOWni+WQl++8nyIsCiAgICAgICAgIumAkOS4quetiee6piAzMDAgbXPvvIzkuIDotbfnrYnnuqYgMjAwIG1z44CC55yL56ys5LqM5Liq6K+35rGC5Zyo56ys5LiA5Liq57uT5p6c5Zue5p2l5YmN6L+Y5piv5Zue5p2l5ZCO5Y+R5Ye644CCXG4iCiAgICAgICAgIuaUueWQjuWIhuWIq+e6piA1MDAg5ZKMIDMwMCBtc+OAguiLpeWtmOWcqOS+nei1lu+8jOesrOS6jOatpeacgOaXqeS5n+W+l+etieesrOS4gOatpee7k+aenOOAglxuIgogICAgICAgICLnnJ/mraPnmoTmo4DntKLmnI3liqHov5jmnInov57mjqXmsaDjgIHmjpLpmJ/lkozorqHnrpfmiJDmnKzvvIzlubblj5HkuZ/lj6/og73lop7liqDnq57kuonjgIIiCiAgICApLAogICAgKAogICAgICAgICLljY/nqIvjgIHku7vliqHkuI4gYXdhaXQiLAogICAgICAgICJhc3luYyBkZWYg5a6a5LmJ5Y2P56iL5Ye95pWw44CC6LCD55So5a6D5Lya5Yib5bu65Y2P56iL5a+56LGh77yM5L+d5a2Y5LiA5q615Y+v5Lul5pqC5YGc44CB57un57ut55qE5omn6KGM6L+H56iL44CCXG4iCiAgICAgICAgIlRhc2sg5oqK5Y2P56iL5Lqk57uZ5LqL5Lu25b6q546v6LCD5bqm44CCYXdhaXQg6KGo56S65b2T5YmN5Luj56CB6ZyA6KaB6L+Z5Liq57uT5p6c44CCXG4iCiAgICAgICAgIuetieW+heWwmuacquWujOaIkOeahOS7u+WKoeaXtu+8jOW9k+WJjeS7u+WKoeWPr+S7peaMgui1t+OAgue7k+aenOW3sue7j+Wwsee7quaXtuWPr+S7peaOpeedgOW+gOS4i+aJp+ihjOOAgiIsCiAgICAgICAgIuWHveaVsOS9k+WcqOiwg+eUqCBzZWFyY2goKSDml7blsLHkvJrmiafooYzlkJfvvJ/lho3mrKEgYXdhaXQg5bey5a6M5oiQ55qE5Lu75Yqh5Lya6YeN5p+l5ZCX77yfIiwKICAgICAgICAi5ZyoIGFnYWluID0gYXdhaXQgdGFzayDliY3pnaLliqDkuIDooYwgYXdhaXQgYXN5bmNpby5zbGVlcCgwKe+8jOeciyDikacg5ZKMIOKRqCDnmoTpobrluo/jgIIiLAogICAgICAgICLpu5jorqTosIPluqbkuIvvvIzikaDikaEg5YWI5Ye6546w77yM5Li75Lu75Yqh5oyC6LW35ZCO5omN55yL5YiwIOKRouOAguesrOS4gOasoSBhd2FpdCB0YXNrIOetieWIsCDikaQg5omN6IO957un57ut44CCXG4iCiAgICAgICAgIuKRpiDlkI7nm7TmjqXlj5bliLDlt7LmnInnu5PmnpzvvIzmn6Xor6Llj6rmiafooYzkuIDmrKHjgILmj5LlhaUgc2xlZXAoMCkg5ZCO5Y+m5LiA5Lu75Yqh5pyJ5py65Lya5YWI5omT5Y2wIOKRqOOAglxuIgogICAgICAgICLorrDkvY/mmK/lkKbnnJ/nmoTmjILotbfmr5TorrDkvY/ovpPlh7rnvJblj7fmm7Tph43opoHjgILkuI3opoHorqnkuJrliqHmraPnoa7mgKfkvp3otZbnorDlt6fnmoTosIPluqbpobrluo/jgIIiCiAgICApLAogICAgKAogICAgICAgICLmlbDmja7liLDkuobvvIzosIHmnaXnu6fnu63miafooYwiLAogICAgICAgICLkuovku7blvqrnjq/lnKjkuIDkuKrnur/nqIvph4zova7mtYHmiafooYzlt7LlsLHnu6rnmoTku7vliqHkuI7lm57osIPjgILmraPlnKjmiafooYznmoTkuIDmrrXku6PnoIHoi6XkuIDnm7TkuI3orqnlh7rnur/nqIvvvIxcbiIKICAgICAgICAi5ZCM5LiA5b6q546v5Lit55qE5YW25LuW5Lu75Yqh5bCx5b6X562J44CC6L+Z6YeM55So5a6a5pe25ZSk6YaS5qih5ouf5biM5pyb5aSE55CG5pWw5o2u55qE5pe25Yi744CCIiwKICAgICAgICAiQSDluIzmnJsgNSBtcyDlkI7phpLmnaXjgIJCIOWcqOe6piAxIG1zIOaXtuW8gOWni+W3peS9nCAxMDAgbXPjgILkuInnp40gQiDlkITkvJrorqkgQSDnrYnlpJrkuYXvvJ8iLAogICAgICAgICLmioogdGFyZ2V0IOaUueaIkCAwLjEyMO+8jOS/neaMgSBCIOS4jeWPmOOAguavlOi+g+S4iee7hOWBj+W3ru+8jOWGjeaKiiB0YXJnZXQg5pS55Zue5Y6744CCIiwKICAgICAgICAi5byC5q2l562J5b6F5pyf6Ze077yMQSDlvoDlvoDog73lnKjnuqYgNSBtcyDml7bmgaLlpI3jgILlkIzmraXnrYnlvoXlkozov57nu63orqHnrpfpg73lj6/og73orqnlroPnrYnliLDnuqYgMTAxIG1z44CCXG4iCiAgICAgICAgIuWQjOatpeetieW+heWPquWNoOS9j+W9k+WJjee6v+eoi++8jOacquW/heWkp+mHj+a2iOiAlyBDUFXjgILmlLnkuLogMTIwIG1zIOaXtu+8jEIg6YCa5bi45ZyoIEEg5Yiw5pyf5YmN57uT5p2f44CCXG4iCiAgICAgICAgIuecn+WunuacjeWKoeimgeWIhuWIq+iusOW9leWPkeWHuuOAgei/nOerr+WkhOeQhuOAgeacrOWcsOaVsOaNruWPr+ivu+S4juW6lOeUqOaBouWkjeetieaXtuWIu+OAglxuIgogICAgICAgICLlj6rnnIvmlbDmja7lupPlhoXpg6jmiafooYzml7bpl7TkuI7mgLvogJfml7bkuYvlt67vvIzml6Dms5Xnoa7orqTlhbbkvZnml7bpl7Tpg73oirHlnKjosIPluqbkuIrjgIIiCiAgICApLAogICAgKAogICAgICAgICLnur/nqIvjgIHov5vnqIvkuI4gR0lMIiwKICAgICAgICAi6L+b56iL5pyJ6Ieq5bex55qE5YaF5a2Y56m66Ze044CC5LiA5Liq6L+b56iL6YeM5Y+v5Lul5pyJ5aSa5Liq57q/56iL77yM5a6D5Lus5YWx5Lqr6L+b56iL5YaF55qE5pWw5o2u44CCXG4iCiAgICAgICAgIuWcqOWQr+eUqOWFqOWxgOino+mHiuWZqOmUge+8iEdJTO+8ieeahCBDUHl0aG9uIOS4re+8jOWQjOS4gOino+mHiuWZqOmAmuW4uOS4gOasoeWPquiDveeUseS4gOS4que6v+eoi+aJp+ihjCBQeXRob24g5a2X6IqC56CB44CCXG4iCiAgICAgICAgIuWQjOS4gOS6i+S7tuW+queOr+iiq+mVv+S7u+WKoeWNoOeUqOaYr+WPpuS4gOS4qumXrumimO+8jOWNs+S9v+WOu+aOiSBHSUzvvIzpgqPkuKrnur/nqIvkuZ/opoHnrYnlvZPliY3lt6XkvZzorqnlh7rmiafooYzmnYPjgIIiLAogICAgICAgICIyMCBtcyDnmoTpl7npkp/lkowgMTAwIG1zIOeahOW3peS9nOS4gOi1t+W8gOWni+OAguWTquenjeWuieaOkuiDveiuqemXuemSn+WFiOWTje+8nyIsCiAgICAgICAgIuavlOi+g+W3peS9nOiAl+aXtuWSjOWTjemTg+aXtuWIu+OAguiLpeiuoeeul+avlCAyMCBtcyDnn63vvIzosIPlpKcgbiDlkI7lho3or5XjgIIiLAogICAgICAgICLnm7TmjqXlnKjlvqrnjq/ph4zlkIzmraXnrYnlvoXmiJbmjIHnu63orqHnrpfml7bvvIzpl7npkp/lj6rog73lnKjlt6XkvZzorqnlh7rnur/nqIvlkI7ov5DooYzjgIJcbiIKICAgICAgICAi5oqK6Zi75aGeIEkvTyDmlL7lnKjnur/nqIvmsaDjgIHmiorovoPph43nmoTnuq8gUHl0aG9uIOiuoeeul+S6pOe7meeLrOeri+i/m+eoi++8jOW+queOr+WwseacieacuuS8muWPiuaXtuWTjeW6lOOAglxuIgogICAgICAgICLmnKzkvovpooTng63kuobov5vnqIvmsaDjgILnnJ/lrp7mnI3liqHov5jopoHorqHlhaXov5vnqIvlkK/liqjlkozmlbDmja7kvKDovpPmiJDmnKzjgILov5nph4zmsqHmnInmtYvph4/lpJrmoLjliqDpgJ/mr5TjgIIiCiAgICApLAogICAgKAogICAgICAgICLpmZDlubblj5HjgIHotoXml7bkuI7lj5bmtogiLAogICAgICAgICJTZW1hcGhvcmUg55u45b2T5LqO5Zu65a6a5pWw6YeP55qE5L2/55So5ZCN6aKd44CCYXN5bmMgd2l0aCDlnKjov5vlhaXml7bnlLPor7fvvIzlnKjpgIDlh7rml7blvZLov5jjgIJcbiIKICAgICAgICAidGltZW91dCDlj6ropobnm5blroPljIXkvY/nmoTpgqPmrrXku6PnoIHjgILop6blj5Hml7bkvJror7fmsYLlj5bmtojvvIzpgIDlh7rotoXml7bkuIrkuIvmloflkI7lj6/mjZXojrcgVGltZW91dEVycm9y44CCIiwKICAgICAgICAi5Zub5Liq6K+35rGC5oqi5Lik5Liq5ZCN6aKd44CC5o6S6Zif566X5ZyoIDEwMCBtcyDph4zlkJfvvJ/otoXml7blkI7lkI3pop3ov5jog73nlKjlkJfvvJ8iLAogICAgICAgICLlhYjmioogbGltaXQg5pS55Li6IDHjgILlho3miorotoXml7bojIPlm7Tnp7vliLDnlLPor7flkI3pop3kuYvliY3vvIzmgJ3ogIPosIHlj6/og73lnKjmjpLpmJ/ml7botoXml7bjgIIiLAogICAgICAgICLljp/nqIvluo/lhYjmi7/lkI3pop3vvIzpmo/lkI7miY3lvIDlp4vorqHml7bjgIJCIOWcqOetieW+heS4i+a4uOaXtui2heaXtu+8jGZpbmFsbHkg5ZKM5LiK5LiL5paH566h55CG5Zmo6LSf6LSj5riF55CG44CCXG4iCiAgICAgICAgIuiLpeWPquacieS4gOS4quWQjemineS4lOaMiSBB44CBQuOAgUPjgIFEIOi/m+WFpe+8jEQg57qm5ZyoIDQwICsgMTAwICsgNTAgPSAxOTAgbXMg5pe26L+b5YWl44CCXG4iCiAgICAgICAgIuWmguaenOimgemZkOWItuWQq+aOkumYn+eahOaAu+aXtumXtO+8jOi2heaXtuiMg+WbtOW6lOimhueblui/m+WFpeS/oeWPt+mHj+i/meS4gOatpe+8jOW8guW4uOS5n+imgeWcqOWkluWxguaOpeS9j+OAglxuIgogICAgICAgICLlj5bmtojmmK/ljY/kvZzlvI/nmoTjgILpmLvloZ7kuovku7blvqrnjq/ml7bvvIzotoXml7blpITnkIbmnKzouqvkuZ/lj6/og73mjqjov5/jgIIiCiAgICApLAogICAgKAogICAgICAgICLku47lubPlnYfogJfml7bliLAgUDk5IiwKICAgICAgICAi5bu26L+f6KGo56S65LiA5qyh6K+35rGC6Iqx5aSa5LmF77yM5ZCe5ZCQ6YeP6KGo56S65Y2V5L2N5pe26Ze05a6M5oiQ5aSa5bCR6K+35rGC44CCUDk5IOaPj+i/sOW7tui/n+WIhuW4g+eahOmrmOerr+OAglxuIgogICAgICAgICLov5nph4zph4fnlKjmnIDov5Hnp6nms5XjgILmioogMTAwMCDmrKHogJfml7bku47nn63liLDplb/mjpLlpb3vvIzlj5bnrKwgOTkwIOS4quWAvOS9nOS4uiBQOTnjgIIiLAogICAgICAgICLlv6vor7fmsYLnlKggMjAgbXPvvIzmhaLor7fmsYLnlKggNTAwIG1z44CC5oWi6K+35rGC5LuOIDkg5Liq5aKe5YiwIDExIOS4qu+8jOWdh+WAvOWSjCBQOTkg5ZCE5Y+Y5aSa5bCR77yfIiwKICAgICAgICAi5ZyoICg5LCAxMSkg5Lit6Ze06KGl5LiKIDEw77yM5YaN6ICD6JmR5oCO5qC35q+U6L6D5LiN5ZCM5pe26Ze056qX55qE5Y6f5aeL5qC35pys44CCIiwKICAgICAgICAi5Z2H5YC85LuOIDI0LjMyIOWinuiHsyAyNS4yOCBtc+OAgjkg5Liq5oWi6K+35rGC5pe25pyJIDk5MSDkuKrlv6vor7fmsYLvvIwxMSDkuKrml7blj6rmnIkgOTg5IOS4quOAglxuIgogICAgICAgICLmiYDku6UgUDk5IOS7jiAyMCDot7PliLAgNTAwIG1z44CC5oGw5aW9IDEwIOS4quaFouivt+axguaXtu+8jOesrCA5OTAg5Liq5LuN54S25piv5b+r6K+35rGC44CCXG4iCiAgICAgICAgIuebkeaOp+ezu+e7n+WPr+iDveS9v+eUqOaPkuWAvOaIluebtOaWueWbvuS8sOiuoeOAgui3qOaXtumXtOeql+WQiOW5tuaXtuW6lOWQiOW5tuagt+acrOaIluWFvOWuueeahOWIhuahtu+8jOWGjeaxguWIhuS9jeaVsOOAgiIKICAgICksCiAgICAoCiAgICAgICAgIuaKiuS4pOi3r+ajgOe0ouaOpeWIsCBBZ2VudCIsCiAgICAgICAgIuWFs+mUruivjeajgOe0ouWSjOWQkemHj+ajgOe0ouWPquS+nei1luWQjOS4gOS7vei+k+WFpeOAguWOu+mHjemcgOimgeS4pOi3r+e7k+aenOaIluaYjuehrueahOi2heaXtueKtuaAgeOAglxuIgogICAgICAgICLmnIDlkI7kuIDmraXmoLnmja7lj6/nlKjmnZDmlpnnlJ/miJDnrZTmoYjvvIzlm7rlrprogJfml7YgODAgbXPjgILpmY3nuqfooajnpLrpg6jliIbmo4DntKLlpLHotKXlkI7ku43kv53nlZnlj6/nlKjnu5PmnpzjgIIiLAogICAgICAgICLkuKTot6/mo4DntKLliIbliKvogJfml7YgNjAg5ZKMIDEyMCBtc+OAguW/hemhu+etieWQiOW5tuWQjuaJjeiDveeUn+aIkO+8jOWTquauteaXtumXtOWPr+S7peiKgue6pu+8nyIsCiAgICAgICAgIuaKiuWQkemHj+ajgOe0oueahOi2heaXtumihOeul+aBouWkjeWIsCAyMDAgbXPjgILmr5TovoPogJfml7bjgIHlvJXnlKjmlofmoaPlkozkuKTot6/nirbmgIHjgIIiLAogICAgICAgICLnkIbmg7PkuLLooYzogJfml7YgNjAgKyAxMjAgKyA4MCA9IDI2MCBtc++8jOW5tuWPkee6piAxMjAgKyA4MCA9IDIwMCBtc+OAglxuIgogICAgICAgICLlkJHph4/pooTnrpflj6rmnIkgNTAgbXMg5pe277yM5YWz6ZSu6K+N57uT5p6c5LuN6KaB562J5Yiw56ysIDYwIG1z77yM55Sf5oiQ5ZCO57qmIDE0MCBtc++8jOS7o+S7t+aYr+S4ouWkseaWh+aho+S4meOAglxuIgogICAgICAgICLmj5Dpq5jpooTnrpfog73mgaLlpI3mnZDmlpnjgILlrp7pmYXmmK/lkKblhYHorrjpmY3nuqfopoHnnIvkuJrliqHopoHmsYLvvIzov5jlupTlkJHkvb/nlKjogIXor7TmmI7nvLrkuoblk6rot6/otYTmlpnjgIJcbiIKICAgICAgICAi57uT6K++6Ieq5rWL44CA55S75Ye65L6d6LWW5YWz57O777yM5qCH5piO5o6S6Zif44CB5aSW6YOo562J5b6F44CB5oGi5aSN5LiO6K6h566X77yM5YaN5Yaz5a6a5Zyo5ZOq6YeM5Yqg55uR5o6n44CCIgogICAgKSwKXQpMRVNTT05TID0gW2xlc3NvbjEsIGxlc3NvbjIsIGxlc3NvbjMsIGxlc3NvbjQsIGxlc3NvbjUsIGxlc3NvbjYsIGxlc3NvbjddCgoKZGVmIG1haW4oKToKICAgIHBhcnNlciA9IGFyZ3BhcnNlLkFyZ3VtZW50UGFyc2VyKGRlc2NyaXB0aW9uPV9fZG9jX18sIGZvcm1hdHRlcl9jbGFzcz1hcmdwYXJzZS5SYXdEZXNjcmlwdGlvbkhlbHBGb3JtYXR0ZXIpCiAgICBwYXJzZXIuYWRkX2FyZ3VtZW50KCJsZXNzb24iLCBuYXJncz0iPyIsIGRlZmF1bHQ9IjEiLCBjaG9pY2VzPVsibGlzdCIsICJhbGwiLCAqIjEyMzQ1NjciXSwgaGVscD0i6K++5Y+344CB55uu5b2V5oiW5YWo6YOoIikKICAgIHBhcnNlci5hZGRfYXJndW1lbnQoIi0tYW5zd2VyIiwgYWN0aW9uPSJzdG9yZV90cnVlIiwgaGVscD0i5pi+56S65pys6K++5o6o55CG5ZKM57uD5Lmg5Y+C6ICD562U5qGIIikKICAgIHBhcnNlci5hZGRfYXJndW1lbnQoIi0tY29kZSIsIGFjdGlvbj0ic3RvcmVfdHJ1ZSIsIGhlbHA9IuWcqOi/kOihjOWJjeaYvuekuuacrOivvueahOWunumqjOS7o+eggSIpCiAgICBhcmdzID0gcGFyc2VyLnBhcnNlX2FyZ3MoKQogICAgaWYgYXJncy5sZXNzb24gPT0gImxpc3QiOgogICAgICAgIHByaW50KF9fZG9jX18pCiAgICAgICAgZm9yIG51bWJlciwgaXRlbSBpbiBlbnVtZXJhdGUoQ09VUlNFLCAxKToKICAgICAgICAgICAgcHJpbnQoZiIgIHtudW1iZXJ9ICAge2l0ZW1bMF19IikKICAgICAgICByZXR1cm4KICAgIG51bWJlcnMgPSByYW5nZSgxLCA4KSBpZiBhcmdzLmxlc3NvbiA9PSAiYWxsIiBlbHNlIFtpbnQoYXJncy5sZXNzb24pXQogICAgY29tbWFuZCA9ICJweSAtMyIgaWYgc3lzLnBsYXRmb3JtID09ICJ3aW4zMiIgZWxzZSAicHl0aG9uMyIKICAgIGZvciBudW1iZXIgaW4gbnVtYmVyczoKICAgICAgICBydW4gPSBMRVNTT05TW251bWJlciAtIDFdCiAgICAgICAgdG9waWMsIGNvbmNlcHQsIHF1ZXN0aW9uLCBjaGFuZ2UsIHNvbHV0aW9uID0gQ09VUlNFW251bWJlciAtIDFdCiAgICAgICAgcHJpbnQoZiJcbuesrCB7bnVtYmVyfSDor74gICB7dG9waWN9XG4iKQogICAgICAgIHByaW50KGNvbmNlcHQpCiAgICAgICAgcHJpbnQoIlxu5YWI6aKE5rWLICAiLCBxdWVzdGlvbikKICAgICAgICBpZiBhcmdzLmNvZGU6CiAgICAgICAgICAgIGlmIG51bWJlciA9PSA0OgogICAgICAgICAgICAgICAgcHJpbnQoaW5zcGVjdC5nZXRzb3VyY2UoX2NvdW50X3Njb3JlcykpCiAgICAgICAgICAgIHByaW50KGluc3BlY3QuZ2V0c291cmNlKHJ1bikpCiAgICAgICAgaWYgYXJncy5sZXNzb24gIT0gImFsbCIgYW5kIG5vdCBhcmdzLmFuc3dlciBhbmQgc3lzLnN0ZGluIGFuZCBzeXMuc3RkaW4uaXNhdHR5KCk6CiAgICAgICAgICAgIHRyeToKICAgICAgICAgICAgICAgIGlucHV0KCLlhpnkuIvkvaDnmoTpooTmtYvvvIzmiJbnm7TmjqXmjInlm57ovabov5DooYzlrp7pqowgICIpCiAgICAgICAgICAgIGV4Y2VwdCBFT0ZFcnJvcjoKICAgICAgICAgICAgICAgIHBhc3MKICAgICAgICBwcmludCgiXG7lrp7pqozorrDlvZUiKQogICAgICAgIGFzeW5jaW8ucnVuKHJ1bigpKQogICAgICAgIHByaW50KCJcbuWKqOaJi+aUuSAgIiwgY2hhbmdlKQogICAgICAgIGlmIGFyZ3MuYW5zd2VyOgogICAgICAgICAgICBwcmludCgiXG7lj4LogIPmjqjnkIZcbiIgKyBzb2x1dGlvbikKICAgICAgICBlbHNlOgogICAgICAgICAgICBwcmludChmIuafpeeci+aOqOeQhiAge2NvbW1hbmR9IGFzeW5jaW9fbGFiLnB5IHtudW1iZXJ9IC0tYW5zd2VyIikKICAgICAgICBpZiBhcmdzLmxlc3NvbiAhPSAiYWxsIiBhbmQgbnVtYmVyIDwgNzoKICAgICAgICAgICAgcHJpbnQoZiLkuIvkuIDor74gICAge2NvbW1hbmR9IGFzeW5jaW9fbGFiLnB5IHtudW1iZXIrMX0iKQoKCmlmIF9fbmFtZV9fID09ICJfX21haW5fXyI6ICAjIOWQr+WKqOWtkOi/m+eoi+aXtumBv+WFjemHjeWkjeaJp+ihjOivvueoi+WFpeWPowogICAgbWFpbigpCgojIOW7tuS8uOmYheivuyDCtyBQeXRob24g5a6Y5pa55paH5qGjCiMg5Y2P56iL5LiO5Lu75YqhICAgaHR0cHM6Ly9kb2NzLnB5dGhvbi5vcmcvemgtY24vMy9saWJyYXJ5L2FzeW5jaW8tdGFzay5odG1sCiMg6LCD6K+V5LiO6Zi75aGeICAgaHR0cHM6Ly9kb2NzLnB5dGhvbi5vcmcvemgtY24vMy9saWJyYXJ5L2FzeW5jaW8tZGV2Lmh0bWwKIyDnur/nqIvkuI4gR0lMICAgaHR0cHM6Ly9kb2NzLnB5dGhvbi5vcmcvemgtY24vMy9saWJyYXJ5L3RocmVhZGluZy5odG1sCiMg5omn6KGM5ZmoICAgICAgIGh0dHBzOi8vZG9jcy5weXRob24ub3JnL3poLWNuLzMvbGlicmFyeS9hc3luY2lvLWV2ZW50bG9vcC5odG1sI2V4ZWN1dGluZy1jb2RlLWluLXRocmVhZC1vci1wcm9jZXNzLXBvb2xzCiMg5L+h5Y+36YePICAgICAgIGh0dHBzOi8vZG9jcy5weXRob24ub3JnL3poLWNuLzMvbGlicmFyeS9hc3luY2lvLXN5bmMuaHRtbCNzZW1hcGhvcmUK</script>
+<script>/* Client-side pooling. Nine persistent, single-request connections.
+   The frame clock advances by events, not elapsed milliseconds. */
+(function () {
+  'use strict';
+  const workers = ['A', 'B', 'C'];
+  const names = ['B3','A3','B2','A2','B1','A1','C3','C2','C1'];
+  function trace(fifo) {
+    const frames = [], idle = [], counts = [0,0,0];
+    const busy = new Map(names.map((id,i)=>[id,i+1]));
+    let peaks = 0;
+    function frame(label, direction, ids, note) {
+      frames.push({label,direction,ids,idle:idle.slice(),busy:new Map(busy),counts:counts.slice(),peaks,note});
+    }
+    function release(ids) {
+      ids.forEach(id=>{busy.delete(id);idle.push(id);});
+    }
+    frame('首轮突发','out',names,'首批 9 个请求占满所有连接。C 处理得慢，3 个请求同时落到 C 就会过载。');
+    for(let i=0;i<6;i+=2) {
+      const ids = names.slice(i,i+2);
+      release(ids);
+      frame('首轮突发','back',ids,i===4?'A、B 已清空任务。C 仍在处理 3 个请求，注意它的连接会排在哪里。':'较快的 A、B 先归还连接。连接按归还顺序从左向右排。');
+    }
+    names.slice(6).forEach((id,i)=>{
+      release([id]);
+      frame('首轮突发','back',[id],i===2?
+        (fifo?'C 的连接最后归还。FIFO 先取左端空闲最久的连接。':'C 的连接最后归还。LIFO 先取右端刚归还的连接。'):
+        'C 的连接陆续归还，排在右侧。下一批请求即将到达。');
+    });
+    for (let batch=1;batch<=6;batch++) {
+      const ids=[];
+      for(let j=1;j<=3;j++) {
+        const id=fifo?idle.shift():idle.pop();
+        busy.set(id,9+3*(batch-1)+j);
+        counts[workers.indexOf(id[0])]++;
+        ids.push(id);
+      }
+      const hot = ids.every(id=>id[0]==='C');
+      if (hot) peaks++;
+      const label='复用 '+batch+'/6';
+      frame(label,'out',ids,fifo?
+        (hot?'轮到 C 的三条连接。FIFO 也会遇到忙时，但接下来会继续轮转。':'这批从左侧取出空闲最久的连接。留意归还后它们会排到队尾。'):
+        '右端三条连接都通向 C。新的请求再次集中到慢进程，A 和 B 仍然空闲。');
+      // Equal round boundaries. No later batch arrives before all three finish.
+      const returned=ids.slice().sort((a,b)=>names.indexOf(a)-names.indexOf(b));
+      release(returned);
+      frame(batch===6?'结果':label,'back',returned,batch===6?
+        (fifo?'18 个后续请求均分到三个进程。换到 LIFO，比较 C 收到的总数。':
+        '18 个后续请求都去了 C。切换到 FIFO，同一批请求会如何分布？'):
+        (fifo?'归还的连接排到最右边。下一批从另一端取，避免反复命中同一组。':'C 刚归还的连接又在最右侧。下一批仍会优先取它们。'));
+    }
+    return frames;
+  }
+  const css = `
+.pool-demo{font:400 14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;letter-spacing:normal;color:#16191e;background:#fff;--ink:#16191e;--blue:#224b87;--pale:#d6e5ff;--pad:clamp(10px,2.4%,22px);border:1px solid #dadde1;border-radius:16px;overflow:hidden;container-type:inline-size;font-variant-numeric:tabular-nums}
+.pool-demo *{box-sizing:border-box}
+.pool-demo .pd-main{padding:var(--pad)}
+.pool-demo .pd-top,.pool-demo .pd-pair,.pool-demo .pd-controls,.pool-demo .pd-k{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.pool-demo .pd-top{flex-wrap:wrap}
+.pool-demo .pd-h{font-size:19px;font-weight:650}
+.pool-demo .pd-toggle{display:flex;gap:4px;flex-wrap:wrap}
+.pool-demo button{font-family:inherit;font-size:13px;line-height:1.3;font-weight:500;text-align:center;display:inline-flex;justify-content:center;align-items:center;min-height:36px;min-width:38px;white-space:nowrap;padding:7px 12px;border-radius:20px;border:1px solid #cfd4dd;background:#fff;color:var(--ink);cursor:pointer;margin:0;box-shadow:none;letter-spacing:normal;transition:background .14s}
+.pool-demo button[aria-pressed=true],.pool-demo button[data-act=run]{background:var(--ink);color:white;border-color:var(--ink)}
+.pool-demo button:disabled{opacity:.4;cursor:default}
+.pool-demo button:not(:disabled):hover{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
+.pool-demo button:focus-visible,.pool-demo input:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.pool-demo .pd-info{font-size:13px;line-height:1.6;margin:8px 0 14px;color:#404750}
+.pool-demo .pd-pair{font-weight:600;font-size:12px}
+.pool-demo .pd-active{color:var(--blue)}
+.pool-demo .pd-rail{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:clamp(3px,0.6cqw,8px);margin:7px 0 12px}
+.pool-demo .pd-chip,.pool-demo .pd-slot,.pool-demo .pd-q{display:flex;align-items:center;justify-content:center;border:1.3px dashed #989fa9;border-radius:40px;font:600 14px/1 ui-monospace,Menlo,monospace;height:34px;white-space:nowrap;transition:background .3s,border-color .3s}
+.pool-demo .pd-chip:not(:empty),.pool-demo .pd-slot:not(:empty),.pool-demo .pd-q.pd-used{border-style:solid;border-color:var(--ink)}
+.pool-demo .pd-chip.pd-new{background:#f0f6ff;border-color:var(--blue);color:#0d3977}
+.pool-demo .pd-event{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;font:600 13px/1.6 ui-monospace,Menlo,monospace;min-height:24px;margin-bottom:8px}
+.pool-demo .pd-tracks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(5px,1.1cqw,14px);border-top:1px solid #e1e3e6}
+.pool-demo .pd-wire{display:flex;align-items:stretch;justify-content:center;gap:26px;height:clamp(49px,8cqw,86px)}
+.pool-demo .pd-way{display:block;position:relative;width:1px;background:#1f2329}
+.pool-demo .pd-way:before{content:"";position:absolute;left:-4px;width:8px;height:8px;border-right:1.4px solid currentColor;border-bottom:1.4px solid currentColor}
+.pool-demo .pd-out:before{bottom:1px;transform:rotate(45deg)}
+.pool-demo .pd-back:before{top:1px;transform:rotate(225deg)}
+.pool-demo .pd-way.pd-lit{background:var(--blue);color:var(--blue);box-shadow:1px 0 var(--blue)}
+.pool-demo .pd-ball{position:absolute;top:0;left:-4px;width:9px;height:9px;background:#4275c4;border-radius:50%;transform:translateY(-50%);opacity:0;animation:pd-pulse .65s ease-in-out both}
+.pool-demo .pd-back .pd-ball{animation-direction:reverse}
+@keyframes pd-pulse{0%{top:0;opacity:0}16%,84%{opacity:1}100%{top:100%;opacity:0}}
+.pool-demo .pd-box{text-align:center;border:1.3px solid var(--ink);border-radius:10px;padding:11px;display:grid;gap:5px}
+.pool-demo .pd-server{font-size:13px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:7px;flex-wrap:wrap}
+.pool-demo .pd-server b{font:600 21px/1.15 ui-monospace,Menlo,monospace}
+.pool-demo .pd-status{font-size:13px;line-height:1.8;border-radius:4px;color:#3d4757;background:#f3f5f8;white-space:nowrap;transition:background .3s}
+.pool-demo .pd-hot .pd-status{background:#99b8eb;color:#0e284e;font-weight:650}
+.pool-demo .pd-hot{border-color:#214f96}
+.pool-demo .pd-slot{height:23px;border-radius:4px;font:500 12px/1.2 ui-monospace,"PingFang SC",monospace}
+.pool-demo .pd-slot:not(:empty){background:var(--pale);color:#102e58;border-color:#456495}
+.pool-demo .pd-slot.pd-fresh{background:#a8c3ef}
+.pool-demo .pd-count{font-size:12px;color:#36445a;margin-top:2px}
+.pool-demo .pd-k{margin:14px 0 7px;font-size:13px;font-weight:550}
+.pool-demo .pd-queue{display:grid;grid-template-columns:repeat(18,minmax(0,1fr));gap:4px}
+.pool-demo .pd-q{border-radius:3px;height:18px}
+.pool-demo .pd-q.pd-used{background:#d4e3fa;border-color:#738db8}
+.pool-demo .pd-copy{display:flex;align-items:baseline;gap:12px;margin-top:14px;font-size:14px;min-height:3em}
+.pool-demo .pd-model{margin:8px 0 0;color:#596578;font-size:12px;line-height:1.6}
+.pool-demo .pd-stage{color:var(--blue);font-size:13px;line-height:1.45;font-weight:600;white-space:nowrap}
+.pool-demo .pd-controls{border-top:1px solid #e2e4e8;padding:12px var(--pad);flex-wrap:wrap}
+.pool-demo .pd-buttons,.pool-demo .pd-scrub{display:flex;gap:6px;align-items:center}
+.pool-demo .pd-scrub{flex:1 1 145px;gap:10px;min-width:0}
+.pool-demo .pd-scrub input{width:auto;min-width:0;flex:1;margin:0;display:block;accent-color:var(--blue);cursor:pointer;min-height:28px}
+.pool-demo .pd-idx{font:500 12px/1 ui-monospace,Menlo,monospace;white-space:nowrap}
+@container (max-width:535px){
+.pool-demo .pd-h{font-size:17px}
+.pool-demo .pd-box{padding:8px 4px;gap:4px;border-radius:7px}
+.pool-demo .pd-server{gap:2px;font-size:12px}
+.pool-demo .pd-server b{font-size:16px}
+.pool-demo .pd-chip{height:28px;font-size:12px}
+.pool-demo .pd-status,.pool-demo .pd-count,.pool-demo .pd-slot,.pool-demo .pd-pair{font-size:11px}
+.pool-demo .pd-copy{gap:7px;font-size:13px;min-height:4.5em;margin-top:10px}
+.pool-demo .pd-event,.pool-demo .pd-info,.pool-demo .pd-k{font-size:12px}
+.pool-demo .pd-scrub{flex-basis:100%;order:-1}
+.pool-demo .pd-buttons{width:100%;justify-content:space-between}
+.pool-demo .pd-queue{grid-template-columns:repeat(9,minmax(0,1fr))}
+.pool-demo .pd-q{height:12px}
+.pool-demo button{min-height:39px;padding:7px 10px}
+}
+@media(prefers-reduced-motion:reduce){.pool-demo *{animation:none!important;transition:none!important}}
+`;
+  window.mountPool = function(root) {
+    const seq=[trace(false),trace(true)], end=seq[0].length-1;
+    let mode=0, step=3, timer=null, gone=false;
+    const group=document.createElement('div');
+    group.className='pool-demo';
+    group.setAttribute('role','group');
+    group.setAttribute('aria-label','客户端连接池动态模拟');
+    const repeat=(n,html)=>html.repeat(n);
+    group.innerHTML=`<style>${css}</style>
+    <div class="pd-main">
+      <div class="pd-top"><div class="pd-h">客户端连接池</div><div class="pd-toggle" role="group" aria-label="连接复用顺序">
+        <button type="button" data-act="lifo">后进先出 LIFO</button><button type="button" data-act="fifo">先进先出 FIFO</button>
+      </div></div>
+      <div class="pd-info">B3 代表通往进程 B 的第 3 条连接。每个进程各有 3 条连接，池中只显示空闲连接。</div>
+      <div class="pd-pair"><span class="pd-first"></span><span class="pd-last"></span></div>
+      <div class="pd-rail">${repeat(9,'<span class="pd-chip"></span>')}</div>
+      <div class="pd-event"></div>
+      <div class="pd-tracks">${workers.map(w=>`<div class="pd-worker">
+        <div class="pd-wire" aria-hidden="true"><i class="pd-way pd-out"></i><i class="pd-way pd-back"></i></div>
+        <div class="pd-box"><div class="pd-server">服务进程 <b>${w}</b></div><div class="pd-status"></div>
+        ${repeat(3,'<div class="pd-slot"></div>')}<div class="pd-count"></div></div>
+      </div>`).join('')}</div>
+      <div class="pd-k"><span class="pd-remaining"></span><span class="pd-peaks"></span></div>
+      <div class="pd-queue" aria-hidden="true">${repeat(18,'<span class="pd-q"></span>')}</div>
+      <div class="pd-copy" aria-live="polite" aria-atomic="true"><span class="pd-stage"></span><span class="pd-note"></span></div>
+      <div class="pd-model">教学假设 · 首轮后分 6 批发送，每批 3 个请求，上批结束才发下批。C 同时处理 3 个就算过载。实际分配还会随到达和返回时序变化。</div>
+    </div>
+    <div class="pd-controls">
+      <div class="pd-buttons"><button type="button" data-act="run">播放</button><button type="button" data-act="prev">上一步</button><button type="button" data-act="next">下一步</button><button type="button" data-act="reset">重播</button></div>
+      <label class="pd-scrub"><input type="range" min="0" max="${end}" step="1" aria-label="连接池演示进度"><span class="pd-idx"></span></label>
+    </div>`;
+    root.replaceChildren(group);
+    const $=s=>group.querySelector(s), all=s=>Array.from(group.querySelectorAll(s));
+    const btn=k=>$('[data-act="'+k+'"]'), seek=$('input');
+    const chips=all('.pd-chip'), items=all('.pd-q'), lanes=all('.pd-worker');
+    function stop() {
+      if(timer!==null) clearInterval(timer);
+      timer=null;
+      btn('run').textContent=step===end?'再看':'播放';
+    }
+    function draw(motion=true) {
+      const frame=seq[mode][step], {idle,busy,ids,counts,direction}=frame;
+      const assigned=counts.reduce((sum,n)=>sum+n,0);
+      const back=direction==='back';
+      const before=new Map(chips.filter(c=>c.textContent).map(c=>[c.textContent,c.getBoundingClientRect().left]));
+      btn('lifo').setAttribute('aria-pressed',String(!mode));
+      btn('fifo').setAttribute('aria-pressed',String(!!mode));
+      $('.pd-first').textContent=mode?'最早归还 · 从这里取':'最早归还';
+      $('.pd-last').textContent=mode?'最近归还':'从这里取 · 最近归还';
+      $('.pd-first').classList.toggle('pd-active',!!mode);
+      $('.pd-last').classList.toggle('pd-active',!mode);
+      chips.forEach((chip,i)=>{
+        const id=idle[i];
+        chip.textContent=id||'';
+        chip.classList.toggle('pd-new',back&&ids.includes(id));
+        if(chip.getAnimations) chip.getAnimations().forEach(a=>{if(a.id==='pd-shift')a.cancel();});
+        if(id&&motion&&chip.animate&&!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches){
+          const dx=before.has(id)?before.get(id)-chip.getBoundingClientRect().left:0;
+          if(Math.abs(dx)>1)chip.animate([{transform:'translateX('+dx+'px)'},{transform:'translateX(0)'}],{id:'pd-shift',duration:400,easing:'ease-out'});
+          else if(!before.has(id))chip.animate([{transform:'translateY(9px)',opacity:.15},{transform:'translateY(0)',opacity:1}],{id:'pd-shift',duration:390,easing:'ease-out'});
+        }
+      });
+      $('.pd-event').textContent=step===0?'首批 9 个请求已发出':(back?'归还  ':'取用  ')+ids.join('  ·  ');
+      lanes.forEach((lane,i)=>{
+        const w=workers[i], incoming=ids.filter(id=>id[0]===w);
+        const load=Array.from(busy.keys()).filter(id=>id[0]===w).length;
+        const hot=w==='C'&&load===3;
+        lane.querySelector('.pd-box').classList.toggle('pd-hot',hot);
+        lane.querySelector('.pd-status').textContent=(hot?'过载':load?'处理中':'空闲')+'  '+load+'/3';
+        lane.querySelector('.pd-count').textContent='后续分配 '+counts[i]+' 次';
+        lane.querySelectorAll('.pd-slot').forEach((slot,j)=>{
+          const id=w+(j+1);
+          slot.textContent=busy.has(id)?id+' · R'+String(busy.get(id)).padStart(2,'0'):'';
+          slot.classList.toggle('pd-fresh',!back&&ids.includes(id));
+        });
+        lane.querySelectorAll('.pd-way').forEach(way=>{
+          const lit=incoming.length>0&&way.classList.contains('pd-'+direction);
+          way.classList.toggle('pd-lit',lit);
+          way.replaceChildren();
+          if(lit&&motion)incoming.forEach((_,j)=>{
+            const ball=document.createElement('span');
+            ball.className='pd-ball';
+            ball.style.animationDelay=(j*.12)+'s';
+            way.appendChild(ball);
+          });
+        });
+      });
+      $('.pd-remaining').textContent='后续待发 '+(18-assigned)+' / 18';
+      $('.pd-peaks').textContent='C 后续过载 '+frame.peaks+' 批';
+      items.forEach((item,i)=>item.classList.toggle('pd-used',i>=assigned));
+      $('.pd-stage').textContent=frame.label;
+      $('.pd-note').textContent=frame.note;
+      seek.value=step;
+      seek.setAttribute('aria-valuetext','第 '+(step+1)+' 步，共 '+(end+1)+' 步，'+frame.label);
+      $('.pd-idx').textContent=String(step+1).padStart(2,'0')+' / '+(end+1);
+      btn('prev').disabled=step===0;
+      btn('next').disabled=step===end;
+      if(step===end||timer===null)stop();
+    }
+    function play(fromStart) {
+      stop();
+      if(fromStart||step===end){step=0;draw();}
+      btn('run').textContent='暂停';
+      timer=setInterval(()=>{
+        if(gone||!group.isConnected){stop();return;}
+        step++;draw();
+      },1650);
+    }
+    function hit(e) {
+      const b=e.target.closest('[data-act]');
+      if(!b||b.disabled)return;
+      const act=b.dataset.act;
+      if(act==='run'){timer===null?play(false):stop();return;}
+      stop();
+      if(act==='reset'){play(true);return;}
+      if(act==='lifo'||act==='fifo') mode=Number(act==='fifo');
+      if(act==='prev')step--;
+      if(act==='next')step++;
+      draw();
+    }
+    function scrub(){stop();step=Number(seek.value);draw(false);}
+    group.addEventListener('click',hit);
+    seek.addEventListener('input',scrub);
+    draw(false);
+    return function(){gone=true;stop();group.removeEventListener('click',hit);seek.removeEventListener('input',scrub);group.remove();};
+  };
+})();
+
+(function () {
+  'use strict';
+  const css = `
+.tail-demo{--td-blue:#214b82;--td-ink:#16191e;--td-line:#dededa;--td-soft:#d4e4fb;--td-pad:clamp(11px,2.6%,22px);container-type:inline-size;color:var(--td-ink);background:#fff;border:1px solid var(--td-line);border-radius:14px;overflow:hidden;font:400 14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums;letter-spacing:normal}
+.tail-demo *{box-sizing:border-box}
+.tail-demo .td-main{padding:var(--td-pad)}
+.tail-demo .td-line,.tail-demo .td-footer,.tail-demo .td-ctl,.tail-demo .td-presets,.tail-demo .td-leg{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tail-demo .td-line,.tail-demo .td-footer{justify-content:space-between}
+.tail-demo .td-title{font-size:19px;font-weight:650}
+.tail-demo .td-presets{gap:5px}
+.tail-demo button{font:inherit;font-weight:500;font-size:13px;line-height:1.3;color:var(--td-ink);text-align:center;min-width:44px;min-height:36px;border-radius:20px;border:1px solid #cfd4dd;background:#fff;box-shadow:none;margin:0;padding:7px 12px;cursor:pointer;letter-spacing:normal;white-space:nowrap}
+.tail-demo button[aria-pressed=true],.tail-demo button[data-act=run]{background:var(--td-blue);color:#fff;border-color:var(--td-blue)}
+.tail-demo button:hover{border-color:var(--td-blue);box-shadow:0 0 0 1px var(--td-blue)}
+.tail-demo button:focus-visible,.tail-demo input:focus-visible{outline:2px solid var(--td-blue);outline-offset:2px}
+.tail-demo .td-copy{font-size:13px;color:#404750;line-height:1.65;margin:9px 0 13px}
+.tail-demo .td-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-block:1px solid var(--td-line);padding-block:12px}
+.tail-demo .td-stat{padding-left:clamp(10px,3cqw,24px);border-left:1px solid var(--td-line);color:#414b59;font-size:13px}
+.tail-demo .td-stat:first-child{border-left:0;padding-left:0}
+.tail-demo .td-num{font-size:clamp(20px,4cqw,28px);line-height:1.35;color:var(--td-ink);font-weight:600;white-space:nowrap}
+.tail-demo .td-num span{font-size:13px;font-weight:500}
+.tail-demo .td-stat:last-child .td-num,.tail-demo .td-who{color:var(--td-blue)}
+.tail-demo .td-meta{font-weight:550;font-size:13px;margin:15px 0 0}
+.tail-demo .td-leg{color:#404750;font-size:12px;font-weight:450;gap:12px}
+.tail-demo .td-leg span{display:flex;align-items:center;gap:5px}
+.tail-demo .td-leg span:before{content:"";display:inline-block;width:12px;height:10px;border-radius:2px;background:var(--td-soft);border:1px solid #7f9dc2}
+.tail-demo .td-leg span+span:before{background:var(--td-blue);border-color:var(--td-blue)}
+.tail-demo .td-chart{position:relative;margin:39px 9px 32px;display:grid;grid-template-columns:repeat(21,minmax(0,1fr));height:clamp(98px,16cqw,128px);background:linear-gradient(to bottom,#eef1f5 1px,transparent 1px) 0 0/100% 50%;border-bottom:1px solid #c9d0da}
+.tail-demo .td-cell{position:relative;display:flex;justify-content:center;align-items:flex-end}
+.tail-demo .td-bar{width:74%;height:4%;background:var(--td-soft);border:1px solid #7f9dc2;border-radius:3px 3px 0 0;transition:height .32s ease,background .32s ease}
+.tail-demo .td-slow .td-bar{height:100%;background:var(--td-blue);border-color:var(--td-blue)}
+.tail-demo .td-rank{position:absolute;top:calc(100% + 6px);font-size:12px;color:#4a5360;line-height:1.3}
+.tail-demo .td-anchor{outline:1.5px dashed var(--td-ink);outline-offset:1px;background:rgba(33,75,130,.055)}
+.tail-demo .td-anchor .td-rank{font-weight:700;color:var(--td-ink)}
+.tail-demo .td-who{position:absolute;top:-30px;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:13px;font-weight:650}
+.tail-demo .td-note{font-size:14px;line-height:1.6;min-height:3.2em;padding:7px 0 0}
+.tail-demo .td-footer{border-top:1px solid var(--td-line);padding:12px var(--td-pad);gap:16px}
+.tail-demo .td-ctl{flex:1 1 210px;min-width:0;font-size:13px;gap:11px}
+.tail-demo .td-ctl input{accent-color:var(--td-blue);cursor:pointer;display:block;flex:1;min-width:65px;width:auto;min-height:28px;padding:0;margin:0}
+.tail-demo .td-count{font-weight:600;min-width:34px;text-align:right}
+@container (max-width:520px){
+.tail-demo .td-title{font-size:17px}
+.tail-demo .td-copy,.tail-demo .td-stat,.tail-demo .td-meta{font-size:12px}
+.tail-demo .td-leg{gap:8px}
+.tail-demo .td-num span{font-size:11px}
+.tail-demo .td-note{font-size:13px;min-height:4.8em}
+.tail-demo .td-ctl{flex-basis:100%}
+.tail-demo .td-footer{gap:8px}
+.tail-demo .td-footer .td-presets{width:100%}
+.tail-demo .td-footer button{flex:1}
+.tail-demo button{min-height:38px;padding:7px 10px}
+}
+@container (max-width:340px){
+.tail-demo .td-num{font-size:17px}
+.tail-demo .td-stat{padding-left:6px}
+.tail-demo .td-title{width:100%}
+.tail-demo .td-main .td-presets{width:100%}
+.tail-demo .td-main button{flex:1}
+}
+@media(prefers-reduced-motion:reduce){.tail-demo *{transition:none!important}}
+`;
+  window.mountTail = function (root) {
+    const group = document.createElement('div');
+    group.className = 'tail-demo';
+    group.setAttribute('role','group');
+    group.setAttribute('aria-label','P99 最近秩实验');
+    const cells = Array.from({length:21}, (_,i)=>{
+      const rank = 980 + i;
+      return '<div class="td-cell'+(rank===990?' td-anchor':'')+'"><span class="td-bar"></span>'+
+        (rank%5===0?'<span class="td-rank">'+rank+'</span>':'')+'</div>';
+    }).join('');
+    group.innerHTML = `<style>${css}</style>
+      <div class="td-main">
+        <div class="td-line">
+          <div class="td-title">P99 的临界点</div>
+          <div class="td-presets" role="group" aria-label="比较慢请求次数">
+            <button type="button" data-n="9">慢 9 次</button><button type="button" data-n="10">慢 10 次</button><button type="button" data-n="11">慢 11 次</button>
+          </div>
+        </div>
+        <div class="td-copy">把 1000 次请求按耗时从短到长排列。最近秩法将 1000 × 99% 向上取整，取第 990 位。</div>
+        <div class="td-stats">
+          <div class="td-stat">快请求<div class="td-num"><b class="td-fast"></b> <span>次</span></div></div>
+          <div class="td-stat">平均耗时<div class="td-num"><b class="td-avg"></b> <span>ms</span></div></div>
+          <div class="td-stat">P99 耗时<div class="td-num"><b class="td-p99"></b> <span>ms</span></div></div>
+        </div>
+        <div class="td-line td-meta"><span>末尾 21 个排名</span>
+          <div class="td-leg"><span>快 20 ms</span><span>慢 500 ms</span></div>
+        </div>
+        <div class="td-chart" role="img"><div class="td-who">P99 · 第 990 位</div>${cells}</div>
+        <div class="td-note" aria-live="polite" aria-atomic="true"></div>
+      </div>
+      <div class="td-footer">
+        <label class="td-ctl">慢请求数<input type="range" min="0" max="20" step="1" value="9" aria-label="慢请求次数"><span class="td-count"></span></label>
+        <div class="td-presets"><button type="button" data-act="run">播放</button><button type="button" data-act="reset">重置</button></div>
+      </div>`;
+    root.replaceChildren(group);
+    const $=s=>group.querySelector(s);
+    const bars=group.querySelectorAll('.td-cell'), presets=group.querySelectorAll('[data-n]');
+    const run=$('[data-act="run"]'), slider=$('input');
+    let slow=9, timer=null, paused=false;
+    function draw() {
+      const fast=1000-slow, p99=fast>=990?20:500, mean=((fast*20+slow*500)/1000).toFixed(2);
+      slider.value=String(slow);
+      slider.setAttribute('aria-valuetext',slow+' 次慢请求');
+      $('.td-count').textContent=slow+' 次';
+      $('.td-fast').textContent=fast;
+      $('.td-avg').textContent=mean;
+      $('.td-p99').textContent=p99;
+      bars.forEach((bar,i)=>bar.classList.toggle('td-slow',980+i>fast));
+      presets.forEach(b=>b.setAttribute('aria-pressed',String(Number(b.dataset.n)===slow)));
+      $('.td-chart').setAttribute('aria-label','第 980 至 1000 位中，'+(21-slow)+' 个快请求、'+slow+' 个慢请求，第 990 位耗时 '+p99+' 毫秒。');
+      const reason = slow===10?'第 990 位恰好是最后一个快请求。再多一次慢请求，P99 会怎样？':
+        slow===11?'第 990 位成了首个慢请求。相比慢 9 次时，均值只涨了 0.96 ms，P99 却从 20 升到 500 ms。':
+        slow<10?'前 '+fast+' 位都是快请求，第 990 位仍在快请求中，P99 为 20 ms。':
+        '快请求只到第 '+fast+' 位，第 990 位落在慢请求中，P99 为 500 ms。';
+      $('.td-note').textContent=reason;
+      run.textContent=timer!==null?'暂停':paused?'继续':slow===11?'重播':'播放';
+      run.setAttribute('aria-label',run.textContent+' 9、10、11 次慢请求对比');
+    }
+    function stop(){
+      if(timer!==null) clearInterval(timer);
+      timer=null;
+      paused=false;
+    }
+    function select(n){
+      stop(); slow=n; draw();
+    }
+    function toggle(){
+      if(timer!==null){stop(); paused=true; draw(); return;}
+      if(!paused) slow=9;
+      paused=false;
+      timer=setInterval(()=>{
+        if(!group.isConnected){stop();return;}
+        slow++;
+        if(slow>=11) stop();
+        draw();
+      },2250);
+      draw();
+    }
+    function click(event){
+      const b=event.target.closest('button');
+      if(!b)return;
+      if(b===run)toggle();
+      else select(b.hasAttribute('data-n')?Number(b.dataset.n):9);
+    }
+    function scrub(){select(slider.valueAsNumber);}
+    slider.addEventListener('input',scrub);
+    group.addEventListener('click',click);
+    draw();
+    return function(){
+      stop();slider.removeEventListener('input',scrub);group.removeEventListener('click',click);group.remove();
+    };
+  };
+})();
+
+/* Four deterministic teaching timelines. All model times are in milliseconds. */
+(function () {
+  'use strict';
+  const ms=n=>n+' ms';
+  const opts={
+    1:['两路检索能省多少时间',['串行','并发'],[['关键词检索',100,20,400,10],['向量检索',200,20,400,10]],0],
+    2:['20 毫秒的闹钟',['主线程读取','工作线程读取'],[['阻塞 I/O 用时',100,5,180,5]],0],
+    3:['数据就绪后，谁还在等',['轻计算','重计算','异步等待'],[['A 数据就绪时刻',5,2,120,1],['B 持续时间',100,1,120,1]],1],
+    6:['从检索到回答',['串行','并发','向量超时降级'],[],1]
+  };
+  function model(stage,mode,values) {
+    const rows=[];
+    const bar=(title,start,stop,kind,tag)=>rows.push({title,start,stop,kind,tag:tag||ms(stop-start)});
+    const dot=(title,t)=>bar(title,t,t,'dot',ms(t));
+    if(stage===1 || stage===6){
+      const agent=stage===6, serial=mode===0, cut=mode===2;
+      const a=agent?60:values[0], b=agent?120:values[1], s=serial?a:0;
+      const v=s+(cut?50:b), both=Math.max(v,a), end=both+(agent?80:0);
+      bar('关键词检索',0,a,'io');
+      bar(cut?'向量超时':'向量检索',s,v,cut?'gap':'io');
+      if (agent) bar('合并后生成',both,end,'cpu');
+      dot(agent?'回答完成':'两路完成',end);
+      const text=agent?
+        (cut?'向量检索在 50 ms 时超时。第 60 ms 拿到关键词结果后开始生成，快了 60 ms，但少了文档丙。':
+        serial?'两路先后等待 60 和 120 ms。两路都返回后才能合并去重，再用 80 ms 生成回答。':
+        '两路同时发出，等到较慢的向量检索结束。生成依赖检索结果，仍需完整的 80 ms。'):
+        '逐个等需 '+ms(a+b)+'，一起等需 '+ms(Math.max(a,b))+'。两段等待重叠 '+ms(Math.min(a,b))+'，前提是两路互不依赖。';
+      function state(t){
+        if(t>=end)return agent?'回答已生成':'两路结果已到齐';
+        if(t>=both)return '已去重，正在生成回答';
+        if(t<s)return '关键词检索中，向量查询尚未发出';
+        if(t>=v)return cut?'向量查询超时，仍在等关键词':'向量已返回，仍在等关键词';
+        if(t>=a)return '关键词已返回，仍在等向量';
+        return '两路查询都在等待远端响应';
+      }
+      return {rows,end,text,state,metric:'总用时',value:end,
+        intro:agent?'关键词返回甲、乙，向量返回乙、丙。合并忽略耗时，生成用 80 ms。':'两个检索服务接收同一个问题。只模拟远端等待，不计发送与解析开销。',
+        docs:agent?t=>[t>=a,t>=a || (!cut&&t>=v),!cut&&t>=v]:null,
+        dropped:cut?50:Infinity};
+    }
+    const alarm=stage===2, a=alarm?20:values[0], s=alarm?0:1, b=alarm?values[0]:values[1];
+    const free=mode===(alarm?1:2), done=s+b, fire=free?a:Math.max(a,done), end=Math.max(done,fire), lag=fire-a;
+    const who=alarm?'闹钟':'A';
+    if(alarm)bar(free?'工作线程':'主线程',s,done,'io');
+    else bar('A 等数据',0,a,'io');
+    if(!alarm)bar(free?'B 等待':'B 计算',s,done,free?'io':'cpu');
+    if(alarm)dot('预计响铃',a);
+    bar('额外等待',a,fire,'gap');
+    dot(alarm?'实际响铃':'A 恢复',fire);
+    function state(t){
+      if(t>=end)return alarm?'读取与响铃均已完成':'两项任务均已完成';
+      if(t<s)return 'A 开始查询，B 尚未开始';
+      if(t>=fire)return alarm?'闹钟已响，工作线程仍在读取':'A 已恢复，B 仍在异步等待';
+      if(t>=a)return alarm?'闹钟已到点，主线程仍在读取':'数据已到，B 仍占用循环线程';
+      if(t>=done)return alarm?'读取完毕，等待闹钟到点':'B 已结束，仍在等 A 的数据';
+      return alarm?(free?'工作线程读取，主线程可以响应':'主线程同步读取，循环暂停'):
+        (free?'两项等待重叠，循环可以响应':'B 正在计算，A 的数据还没到');
+    }
+    const text=lag?
+      (alarm?'主线程在同步读取期间无法处理定时器。':'A 的数据到达时，B 还没有让出线程。')+
+      who+'到第 '+ms(fire)+' 才能'+(alarm?'响起':'恢复')+'，晚了 '+ms(lag)+'。':
+      (free?(alarm?'读取交给工作线程。主线程可按时处理闹钟，读取本身仍需 '+ms(b)+'。':'B 在等待时让出线程，A 的数据到达就能处理，无需等到 B 结束。'):
+        (alarm?'主线程在闹钟到期前或到期时完成读取，闹钟未被推迟。':'B 在数据到达前或到达时结束，A 可以直接恢复。'));
+    return {rows,end,text,state,metric:'额外等待',value:lag,
+      intro:alarm?'读取从 0 ms 开始，闹钟预定在 20 ms 响起。忽略线程调度和提交开销。':
+        'A 从 0 ms 开始等数据。B 在 1 ms 时开始，计算期间不让出线程。图中忽略其他调度开销。'};
+  }
+  const css=`
+.timing-demo{--blue:#214b82;--ink:#16191e;--edge:#dededa;--pad:clamp(10px,2.4%,22px);--left:6.4em;--right:4.8em;background:white;color:var(--ink);border:1px solid var(--edge);border-radius:14px;font:400 14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;letter-spacing:normal;font-variant-numeric:tabular-nums;container-type:inline-size;overflow:hidden}
+.timing-demo *{box-sizing:border-box}
+.timing-demo .tm-body{padding:var(--pad)}
+.timing-demo .tm-header,.timing-demo .tm-keys,.timing-demo .tm-controls,.timing-demo .tm-status,.timing-demo .tm-mat{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.timing-demo .tm-header,.timing-demo .tm-status{justify-content:space-between}
+.timing-demo .tm-title{font-size:19px;font-weight:650}
+.timing-demo .tm-keys{gap:5px}
+.timing-demo button{font-family:inherit;font-size:13px;line-height:1.3;font-weight:500;background:white;color:var(--ink);border-radius:22px;border:1px solid #cfd4dd;cursor:pointer;min-height:36px;text-align:center;padding:7px 12px;white-space:nowrap;letter-spacing:normal;box-shadow:none;margin:0}
+.timing-demo button:hover:not(:disabled){border-color:var(--blue)}
+.timing-demo button[aria-pressed=true],.timing-demo button[data-btn=run]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.timing-demo button:disabled{opacity:.4;cursor:default}
+.timing-demo button:focus-visible,.timing-demo input:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.timing-demo .tm-desc{color:#424b57;font-size:13px;line-height:1.6;margin:8px 0 12px}
+.timing-demo .tm-inputs{display:flex;flex-wrap:wrap;gap:4px 22px}
+.timing-demo .tm-inputs label{display:grid;grid-template-columns:1fr auto;gap:0 5px;align-items:center;flex:1 1 195px;font-size:13px}
+.timing-demo .tm-inputs output{font:500 13px/1.5 ui-monospace,Menlo,monospace;color:var(--blue);white-space:nowrap}
+.timing-demo input[type=range]{display:block;grid-column:1/-1;width:100%;min-width:0;margin:0;padding:0;min-height:28px;cursor:pointer;accent-color:var(--blue);box-shadow:none;border:0}
+.timing-demo .tm-plot{margin:14px 0 12px}
+.timing-demo .tm-axis,.timing-demo .tm-row{display:grid;grid-template-columns:var(--left) minmax(0,1fr) var(--right);align-items:center}
+.timing-demo .tm-axis{font-size:inherit;color:#5c6673;margin-bottom:8px}
+.timing-demo .tm-axis>span,.timing-demo .tm-ticks{font-size:12px}
+.timing-demo .tm-ticks{height:1.5em;position:relative}
+.timing-demo .tm-ticks span{position:absolute;transform:translateX(-50%);white-space:nowrap}
+.timing-demo .tm-lanes{position:relative}
+.timing-demo .tm-row{height:42px}
+.timing-demo .tm-name{font-size:13px;font-weight:500}
+.timing-demo .tm-num{font:500 13px/1.3 ui-monospace,Menlo,monospace;text-align:right;letter-spacing:-.3px}
+.timing-demo .tm-track{height:18px;position:relative;background:#f0f2f5;border-radius:3px}
+.timing-demo .tm-item{position:absolute;height:100%;background:#bdd4f7;border-radius:3px}
+.timing-demo .tm-item.tm-cpu{background:#6e99da}
+.timing-demo .tm-item.tm-gap{background:repeating-linear-gradient(125deg,#5481bd 0 3px,#dce9fc 3px 6px)}
+.timing-demo .tm-item.tm-dot{height:10px;width:10px;top:50%;transform:translate(-50%,-50%) rotate(45deg);border-radius:1px;background:var(--blue)}
+.timing-demo .tm-future{position:absolute;inset:0 var(--right) 0 var(--left);background:linear-gradient(to right,transparent 0 var(--x),#ffffffa6 var(--x) 100%);pointer-events:none}
+.timing-demo .tm-cursor{position:absolute;left:var(--x);top:0;bottom:0;width:1.5px;transform:translateX(-50%);background:#111c2a}
+.timing-demo .tm-cursor:before{content:'';position:absolute;top:0;left:50%;width:7px;height:7px;transform:translate(-50%,-50%);border-radius:50%;background:#111c2a}
+.timing-demo .tm-status{font-size:13px;padding-top:10px;border-top:1px solid var(--edge);gap:5px}
+.timing-demo .tm-metric{color:var(--blue);font-weight:600;white-space:nowrap}
+.timing-demo .tm-text{font-size:14px;color:#25303d;line-height:1.65;margin-top:8px}
+.timing-demo .tm-mat{font-size:13px;margin-top:10px}
+.timing-demo .tm-doc{padding:3px 9px;border:1px dashed #9ba6b6;border-radius:4px;color:#596477;font-size:12px}
+.timing-demo .tm-doc[data-state=hit]{background:#dce9fc;color:#1c437c;border:1px solid #aec6eb}
+.timing-demo .tm-doc[data-state=miss]{text-decoration:line-through}
+.timing-demo .tm-controls{padding:12px var(--pad);border-top:1px solid var(--edge);gap:10px}
+.timing-demo .tm-seek{display:flex;align-items:center;flex:1 1 180px;gap:10px;min-width:0}
+.timing-demo .tm-seek input{flex:1 1 0}
+.timing-demo .tm-seek span{font:500 12px/1.2 ui-monospace,Menlo,monospace;white-space:nowrap}
+@container (max-width:535px){
+ .timing-demo .tm-title{font-size:17px}
+ .timing-demo .tm-plot{--left:5.15em;--right:4.35em}
+ .timing-demo .tm-row{height:37px}
+ .timing-demo .tm-name,.timing-demo .tm-num,.timing-demo .tm-desc{font-size:12px}
+ .timing-demo button{padding:7px 10px;min-height:39px}
+ .timing-demo .tm-seek{flex-basis:100%;order:-1}
+ .timing-demo .tm-controls .tm-keys{width:100%;justify-content:space-between}
+ .timing-demo .tm-ticks span:nth-child(even){display:none}
+ .timing-demo .tm-text{font-size:13px}
+}
+`;
+  window.mountTimeline=function(root,stage){
+    stage=Number(stage);
+    if(![1,2,3,6].includes(stage)) stage=1;
+    const [title,modes,params,initial]=opts[stage], values=params.map(p=>p[1]);
+    const wrap=document.createElement('div');
+    wrap.className='timing-demo';wrap.setAttribute('role','group');wrap.setAttribute('aria-label',title);
+    wrap.innerHTML=`<style>${css}</style>
+      <div class="tm-body">
+        <div class="tm-header"><div class="tm-title">${title}</div><div class="tm-keys" role="group" aria-label="模拟方式">${modes.map((m,i)=>`<button type="button" data-mode="${i}">${m}</button>`).join('')}</div></div>
+        <div class="tm-desc"></div>
+        <div class="tm-inputs">${params.map(([k,v,min,max,step],i)=>`<label><span>${k}</span><output></output><input type="range" aria-label="${k}，毫秒" min="${min}" max="${max}" step="${step}" value="${v}" data-param="${i}"></label>`).join('')}</div>
+        <div class="tm-plot" role="img"><div class="tm-axis"><span>时间 (ms)</span><div class="tm-ticks"></div></div><div class="tm-lanes"></div></div>
+        <div class="tm-status"><span class="tm-live" aria-live="polite"></span><span class="tm-metric"></span></div>
+        ${stage===6?'<div class="tm-mat">已获材料 <span class="tm-doc">文档甲</span><span class="tm-doc">文档乙</span><span class="tm-doc">文档丙</span></div>':''}
+        <div class="tm-text"></div>
+      </div>
+      <div class="tm-controls"><div class="tm-keys">
+        <button type="button" data-btn="run">播放</button><button type="button" data-btn="prev">上一步</button><button type="button" data-btn="next">下一步</button><button type="button" data-btn="reset">重播</button>
+      </div>
+      <label class="tm-seek"><input type="range" min="0" step="1" aria-label="时间轴进度，毫秒"><span></span></label></div>`;
+    root.replaceChildren(wrap);
+    const $=s=>wrap.querySelector(s), all=s=>Array.from(wrap.querySelectorAll(s)),btn=s=>$('[data-btn="'+s+'"]');
+    const speed=6000, seek=$('.tm-seek input'), counter=$('.tm-seek span'),live=$('.tm-live'),docs=all('.tm-doc'),lanes=$('.tm-lanes');
+    let mode=initial, current,steps,clock=0,raf=null,gone=false;
+    function stop(){
+      if(raf!==null)cancelAnimationFrame(raf);
+      raf=null;btn('run').textContent='播放';
+    }
+    function draw(t){
+      if(gone)return;
+      clock=Math.min(current.end,Math.max(0,Math.round(t)));
+      const {end,state}=current;
+      lanes.style.setProperty('--x',(clock*100/end)+'%');
+      seek.value=clock;
+      counter.textContent=clock+' / '+ms(end);
+      seek.setAttribute('aria-valuetext',counter.textContent);
+      const now=state(clock);
+      if(live.textContent!==now)live.textContent=now;
+      if(current.docs)current.docs(clock).forEach((hit,i)=>{
+        const miss=i===2&&clock>=current.dropped;
+        const flag=hit?'hit':miss?'miss':'pending';
+        if(docs[i].dataset.state!==flag){
+          docs[i].dataset.state=flag;
+          docs[i].textContent='文档'+'甲乙丙'[i]+(hit?' ✓':miss?' 缺失':' 待定');
+        }
+      });
+      btn('prev').disabled=clock===0;btn('next').disabled=clock===end;
+      if(clock===end)stop();
+    }
+    function build(){
+      stop();
+      current=model(stage,mode,values);
+      const {end,rows}=current,pct=t=>(t*100/end)+'%';
+      steps=[...new Set([0,...rows.flatMap(r=>[r.start,r.stop])])].sort((a,b)=>a-b);
+      all('[data-mode]').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===mode)));
+      all('[data-param]').forEach((e,i)=>{e.value=values[i];e.previousElementSibling.value=ms(values[i])});
+      $('.tm-desc').textContent=current.intro;
+      $('.tm-ticks').innerHTML=[0,1,2,3,4].map(i=>`<span style="left:${i*25}%">${+(end*i/4).toFixed(2)}</span>`).join('');
+      lanes.innerHTML=rows.map(r=>`<div class="tm-row"><span class="tm-name">${r.title}</span><div class="tm-track"><div class="tm-item tm-${r.kind}" style="left:${pct(r.start)};${r.kind==='dot'?'':'width:'+pct(r.stop-r.start)}"></div></div><span class="tm-num">${r.tag}</span></div>`).join('')+'<div class="tm-future"><div class="tm-cursor"></div></div>';
+      $('.tm-plot').setAttribute('aria-label',rows.map(r=>r.title+' '+(r.kind==='dot'?r.tag:ms(r.start)+' 到 '+ms(r.stop))).join('，'));
+      $('.tm-metric').textContent=current.metric+'  '+ms(current.value);
+      $('.tm-text').textContent=current.text;
+      seek.max=end;
+      draw(end);
+    }
+    function play(restart){
+      stop();
+      if(restart||clock===current.end)draw(0);
+      const from=clock, beginning=performance.now(), end=current.end;
+      btn('run').textContent='暂停';
+      function tick(now){
+        if(gone||raf===null)return;
+        const point=Math.floor(from+Math.max(0,now-beginning)*end/speed);
+        if(point!==clock)draw(point);
+        if(clock<end)raf=requestAnimationFrame(tick);
+      }
+      raf=requestAnimationFrame(tick);
+    }
+    function command(event){
+      const b=event.target.closest('button');
+      if(!b||b.disabled)return;
+      if(b.dataset.mode!==undefined){
+        mode=Number(b.dataset.mode);
+        if(stage===3)values[1]=mode===0?2:100;
+        build();return;
+      }
+      const key=b.dataset.btn;
+      if(key==='run')return raf!==null?stop():play(false);
+      if(key==='reset')return play(true);
+      stop();
+      draw(key==='next'?steps.find(t=>t>clock)??current.end:steps.filter(t=>t<clock).pop()??0);
+    }
+    function adjust(event){
+      const el=event.target;
+      stop();
+      if(el===seek)draw(+el.value);
+      else if(el.dataset.param!==undefined){
+        const i=Number(el.dataset.param);
+        values[i]=+el.value;
+        if(stage===3&&mode!==2&&i===1)mode=values[i]<10?0:1;
+        build();
+      }
+    }
+    wrap.addEventListener('click',command);wrap.addEventListener('input',adjust);build();
+    return function dispose(){gone=true;stop();wrap.removeEventListener('click',command);wrap.removeEventListener('input',adjust);wrap.remove()};
+  };
+})();
+</script>
+<script>(() => {
+  'use strict';
+  const $=s=>document.querySelector(s);
+  const units=JSON.parse($('#lessons').textContent), byID=new Map(units.map(x=>[x.id,x]));
+  const raw=atob($('#labsrc').textContent.trim());
+  const python=new TextDecoder().decode(Uint8Array.from(raw,c=>c.charCodeAt(0)));
+  const key='xunxu-python-concurrency-v1';
+  const stages=['计算机运行原理','进程、线程与协程','asyncio 调度','高并发服务架构','性能分析与优化','Agent 综合实战'];
+  const goals=['分清计算时间和等待时间，判断哪些工作可以重叠。','找出任务共享的资源，选择合适的执行方式。','解释数据就绪后还要等待的原因，读懂任务调度。','把负载分散到多个进程，控制请求和连接数量。','从 P99 的变化找到需要进一步验证的调用环节。','画出检索与生成的依赖关系，兼顾速度、完整性和容量。'];
+  const demoNames=['两路查询','阻塞与线程','事件循环','连接池','P99','Agent 检索'];
+  const demoIDs=['1.6','2.3','3.3','4.3','5.1','6.1'];
+  const labNames=['两路检索','协程与任务','调度延迟','线程与进程池','限并发与取消','慢请求与分位数','混合检索与降级'];
+  const habitat='https://openai.com/index/scaling-storage-one-billion-users-part-one/';
+  const py='https://docs.python.org/zh-cn/3/library/';
+  const sources=[
+    [['Python 字节码',py+'dis.html'],['并发执行',py+'concurrency.html']],
+    [['线程与 GIL',py+'threading.html'],['进程池',py+'concurrent.futures.html'],['同步原语',py+'asyncio-sync.html']],
+    [['协程与任务',py+'asyncio-task.html'],['调试异步服务',py+'asyncio-dev.html'],['I/O 多路复用',py+'selectors.html']],
+    [['FastAPI 异步指南','https://fastapi.tiangolo.com/async/'],['ASGI','https://asgi.readthedocs.io/en/latest/introduction.html'],['Celery 任务','https://docs.celeryq.dev/en/stable/userguide/tasks.html']],
+    [['Prometheus 直方图','https://prometheus.io/docs/practices/histograms/'],['OpenTelemetry 追踪','https://opentelemetry.io/docs/concepts/signals/traces/'],['k6 负载模型','https://grafana.com/docs/k6/latest/using-k6/scenarios/concepts/open-vs-closed/']],
+    [['并发与超时',py+'asyncio-task.html'],['流式响应','https://fastapi.tiangolo.com/advanced/custom-response/#streamingresponse'],['vLLM 指标','https://docs.vllm.ai/en/latest/usage/metrics/']]
+  ];
+  const safe=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const group=n=>units.filter(x=>Number(x.id[0])===n);
+  const pad=n=>String(n).padStart(2,'0');
+  const state={last:'',done:[],notes:{}};
+  let storageOK=true, alertTimer, cleanup, current, selectedDemo=4;
+  function normalize(s){
+    if(!s||!Array.isArray(s.done)||!s.notes||typeof s.notes!=='object')throw Error('bad state');
+    const notes={};
+    for(const x of units)if(typeof s.notes[x.id]==='string' && s.notes[x.id].trim())notes[x.id]=s.notes[x.id].slice(0,1100);
+    return {last:byID.has(s.last)?s.last:'',done:units.map(x=>x.id).filter(id=>s.done.includes(id)),notes};
+  }
+  try{const r=localStorage.getItem(key);if(r)Object.assign(state,normalize(JSON.parse(r)))}catch{storageOK=false}
+  function toast(s){$('#notify').textContent=s;clearTimeout(alertTimer);alertTimer=setTimeout(()=>$('#notify').textContent='',2700)}
+  function save(){
+    try{if(!storageOK)throw Error();localStorage.setItem(key,JSON.stringify(state));return true}
+    catch{storageOK=false;toast('浏览器未能保存，请导出备份。');return false}
+  }
+  const done=id=>state.done.includes(id);
+  const home=()=>state.last||'1.1';
+  const status=()=>storageOK?'保存在当前浏览器，可在「笔记与进度」中导出。':'当前仅临时保存，请导出备份。';
+  function drawer(on){
+    $('#menu').setAttribute('aria-expanded',String(on));$('#nav').classList.toggle('open',on);
+    $('#curtain').hidden=!on;
+    if(on){$('#nav').querySelector('a[aria-current]')?.scrollIntoView({block:'nearest'})}
+  }
+  function sidebar(){
+    const selected=current?Number(current.id[0]):0;
+    $('#overall').style.width=(100*state.done.length/units.length)+'%';
+    $('#nav').innerHTML='<div class="minor"><a href="#home">学习路线</a><span>'+state.done.length+' / 36</span></div><ol class="track">'+
+      stages.map((name,i)=>{
+        const n=i+1, rows=group(n), count=rows.filter(x=>done(x.id)).length;
+        return '<li class="'+(n===selected?'chosen ':'')+(count===6?'ok':'')+'"><a class="stage" href="#'+n+'.1"><span class="index">'+(count===6?'✓':pad(n))+'</span><b>'+name+'</b><span class="count">'+count+'/6</span></a>'+
+        (n===selected?'<ul class="subs">'+rows.map(x=>'<li><a href="#'+x.id+'" '+(x===current?'aria-current="page"':'')+'><span class="mono">'+(done(x.id)?'✓':x.id)+'</span>'+safe(x.title)+'</a></li>').join('')+'</ul>':'')+'</li>';
+      }).join('')+'</ol><div class="side-labs"><p>按问题进入</p><a href="#3.3">数据到了，协程还在等</a><a href="#4.3">慢进程为何更忙</a><a href="#5.1">均值变化小，P99 却跳高</a><a href="#6.5">估算千并发的容量</a></div>';
+  }
+  function link(name,url){return '<a target="_blank" rel="noopener noreferrer" href="'+url+'">'+name+'</a>'}
+  function demo(n){
+    if(cleanup)cleanup();
+    const node=$('#live');node.replaceChildren();
+    selectedDemo=n;
+    if(!current)document.querySelectorAll('.track > li').forEach((node,i)=>node.classList.toggle('chosen',i===n-1));
+    cleanup=n===4?window.mountPool(node):n===5?window.mountTail(node):window.mountTimeline(node,n);
+    document.querySelectorAll('#gallery button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i+1===n)));
+    if($('#contextlink'))$('#contextlink').innerHTML='<a href="#'+demoIDs[n-1]+'">进入 '+demoIDs[n-1]+'　'+safe(byID.get(demoIDs[n-1]).title)+'</a>';
+  }
+  let tourTimer=null, tour='off', settle=0;
+  function stopTour(reason){
+    clearInterval(tourTimer);tourTimer=null;tour=reason;
+    const control=$('#tour');
+    if(control)control.textContent=reason==='paused'?'继续路线导览':reason==='done'?'重播路线导览':'播放路线导览';
+    if(reason!=='paused' && $('#tourline'))$('#tourline').hidden=true;
+  }
+  function runScene(n){
+    demo(n);settle=0;
+    const target=$('#live');
+    if(n===4)target.querySelector('[data-act=reset]').click();
+    else target.querySelector('[data-act=run],[data-btn=run]').click();
+    const strip=$('#tourline');
+    strip.hidden=false;
+    strip.textContent=pad(n)+' / 06　'+goals[n-1];
+  }
+  function guide(){
+    const active=()=>$('#live').querySelector('[data-act=run],[data-btn=run]');
+    if(tour==='playing'){
+      if(active()?.textContent==='暂停')active().click();
+      stopTour('paused');return;
+    }
+    if(tour==='paused'){
+      if(!settle)active()?.click();
+    }else runScene(1);
+    tour='playing';$('#tour').textContent='暂停路线导览';
+    $('.demo-zone').scrollIntoView({block:'start'});
+    tourTimer=setInterval(()=>{
+      if(document.hidden||$('#tools').open)return;
+      if(active()?.textContent==='暂停')return;
+      if(++settle<9)return;
+      if(selectedDemo===6){stopTour('done');return}
+      runScene(selectedDemo+1);
+    },300);
+  }
+  function overview(){
+    $('#page').innerHTML='<div class="eyebrow">交互课程　/　6 个阶段 · 36 个单元</div><h1>Python 并发与高性能后端</h1>'+
+    '<p class="hero">8 个核心怎样接住 1,000 个请求？沿着一次提问，追踪时间花在了计算、等待，还是排队。</p>'+
+    '<div class="actions"><a class="btn solid" href="#'+home()+'">'+(state.last?'继续学习　'+state.last:'从第一课开始')+'</a><a class="btn" href="#catalog">全部单元</a></div>'+
+    '<section class="demo-zone" aria-label="互动实验"><div class="headrow"><button class="tour" id="tour" type="button">播放路线导览</button><div id="gallery">'+demoNames.map((n,i)=>'<button data-scene="'+(i+1)+'">'+n+'</button>') .join('')+'</div></div><div id="tourline" hidden aria-live="polite"></div><div id="live"></div>'+
+    '<div class="legend"><span id="contextlink"></span><span>教学模拟 · 数值可随设定变化</span></div></section>'+
+    '<section id="catalog" class="section"><h2>完整学习路线</h2><p class="tiny">点选单元可直接阅读。完成练习后，自己决定是否标记为已掌握。</p><div class="tree">'+
+    stages.map((s,i)=>'<div class="chapter"><h3><span class="num">'+pad(i+1)+'</span>'+s+'</h3><p>'+goals[i]+'</p><ol class="maplist">'+group(i+1).map(u=>'<li><a href="#'+u.id+'"><span class="mono">'+u.id+'</span><span>'+safe(u.title)+'</span><span class="donecheck">'+(done(u.id)?'已掌握':state.notes[u.id]?'有笔记':'')+'</span></a></li>').join('')+'</ol></div>').join('')+
+    '</div></section><section class="section"><h2>案例来源与实验边界</h2><p class="intro">调度延迟与连接复用的案例来自 '+link('OpenAI 的 Habitat 工程文章',habitat)+'。这里用固定时序重建因果关系，改变到达间隔或复用规则，结论也可能变化。页面中的数字均为教学设定。Python 实验使用本机计时，不接入生产服务。</p></section>';
+    $('#tour').onclick=guide;
+    $('#gallery').onclick=e=>{if(e.target.dataset.scene){stopTour('off');demo(+e.target.dataset.scene)}};
+    for(const type of ['click','input'])$('#live').addEventListener(type,e=>{if(e.isTrusted&&e.target.closest('button,input'))stopTour('off')});
+    demo(selectedDemo);
+    if(location.hash==='#catalog')requestAnimationFrame(()=>$('#catalog')?.scrollIntoView());
+  }
+  const models={
+    '1.1':['核秒怎样换算成时间',[['请求数',1000,100,3000,100],['可并行核心',8,1,32,1],['每次计算（ms）',10,1,50,1]],(r,n,m)=>'合计 '+round(r*m/1000)+' 核秒，理想并行计算至少用 '+round(r*m/1000/n)+' 秒。','这里只计算本地工作，未计网络往返、排队和核心间竞争。'],
+    '4.6':['队列能撑多久',[['到达量 / 秒',120,30,200,5],['处理量 / 秒',80,30,200,5],['队列容量',200,50,800,50]],(a,b,c)=>a>b?'每秒增加 '+(a-b)+' 个，约 '+round(c/(a-b))+' 秒后排满。':'在当前匀速假设下没有持续积压。','忽略随机波动，假设开始时队列为空。'],
+    '6.3':['文档入库的瓶颈',[['解析页数 / 秒',20,5,80,5],['向量化页数 / 秒',10,5,80,5]],(a,b)=>'500 页至少需要 '+round(500/Math.min(a,b))+' 秒，'+(a===b?'两段速度相同。':(a<b?'解析':'向量化')+'更慢。'),'假设两阶段稳定重叠，不计首次启动与收尾耗时。'],
+    '6.4':['多久才能读完回答',[['首个 token（ms）',800,100,2000,50],['输出 token 数',201,1,501,10],['相邻间隔（ms）',50,5,100,5]],(a,b,c)=>'首个 token 后还要等 '+(b-1)+' 段间隔，合计 '+round((a+(b-1)*c)/1000)+' 秒。','假设每次等长间隔只产生一个 token。'],
+    '6.5':['容量估算',[['平均在途数',1000,100,3000,100],['平均停留（秒）',2,0.5,10,0.5],['一次占用（ms）',80,10,250,10]],(a,b,c)=>'每秒约完成 '+round(a/b)+' 次提问，下游平均占用 '+round(2*a/b*c/1000)+' 个名额。','稳定流量，每次提问固定查两次。实际容量要给突发请求留出余量。']
+  };
+  function round(n){return Math.round(n*1000)/1000}
+  function calculator(id){
+    if(!models[id])return;
+    const [title,params,func,tip]=models[id],box=$('#calc');
+    box.innerHTML='<div class="model"><h3>'+title+'</h3><div class="tuner">'+params.map(([k,v,min,max,step])=>'<label><span class="metrics">'+k+'<span class="metricoutput"></span></span><input type="range" min="'+min+'" max="'+max+'" step="'+step+'" value="'+v+'"></label>').join('')+'</div><output aria-live="polite"></output><p class="tiny">'+tip+'</p></div>';
+    function calc(){const vals=[...box.querySelectorAll('input')].map(i=>{i.parentNode.querySelector('.metricoutput').textContent=i.value;return i.valueAsNumber});box.querySelector('output').textContent=func(...vals)}
+    box.oninput=calc;calc();
+  }
+  function read(x){
+    const i=units.indexOf(x), n=Number(x.id[0]), prev=units[i-1], next=units[i+1];
+    const scene=({'1.5':2,'1.6':1,'2.3':2,'3.3':3,'3.5':1,'4.1':2,'4.3':4,'5.1':5,'5.2':3,'5.4':6,'6.1':6,'6.2':6})[x.id];
+    const caution=scene===6?'这里先省略鉴权和查询向量的生成，只看两路检索、等待策略与生成。下方练习会改变前提。':'演示采用简化时序，数值为教学假设。';
+    const extras=x.id==='3.3'?'<p class="intro">在 Habitat 的案例里，一部分高延迟请求已经等到存储层返回，处理响应的协程却迟迟排不上。用相同的 5 ms 数据就绪时刻，切换下面三种工作方式，看看哪段时间能省下来。</p>':x.id==='4.3'?'<p class="intro">先看一轮突发请求结束时，C 的三条连接在队伍哪一端。播放到复用阶段，保持进度不变，切换策略。比较三台进程各自收到多少条后续请求。</p>':'';
+    $('#page').innerHTML='<div class="eyebrow"><a href="#catalog">全部单元</a>　/　'+stages[n-1]+'　/　'+x.id+'</div><h1>'+safe(x.title)+'</h1>'+
+    '<p class="question">'+safe(x.q)+'</p><p class="unit-note">'+safe(x.body)+'</p>'+extras+
+    (scene?'<div class="demo-zone"><div id="live"></div><div class="legend">'+caution+'</div></div>':'')+
+    '<section class="chunk"><h2>动手验证</h2><p>'+safe(x.try)+'</p><div id="calc"></div>'+
+    (x.lab?'<div class="foottext"><button class="btn" id="openlab">Python 实验 '+x.lab+' · '+labNames[x.lab-1]+'</button></div>':'')+'</section>'+
+    '<section class="chunk"><h2>换个条件想一想</h2><p>'+safe(x.check)+'</p><details><summary>查看推理</summary><p>'+safe(x.answer)+'</p></details></section>'+
+    '<section class="section"><label for="note"><h2>我的理解</h2></label><textarea id="note" rows="3" maxlength="1100" placeholder="写下预测、实际结果和仍有疑问的地方。"></textarea><span class="remember" id="localinfo"></span>'+
+    '<div class="unit-foot"><button class="btn" id="mark" type="button"></button><div class="actions">'+(prev?'<a href="#'+prev.id+'" class="btn">上一单元</a>':'')+'<a href="#'+(next?next.id:'catalog')+'" class="btn solid">'+(next?'下一单元　'+next.id:'查看整条路线')+'</a></div></div></section>'+
+    '<div class="foottext"><span>延伸阅读</span>'+sources[n-1].map(a=>link(...a)).join('')+([3,4,5].includes(n)?link('Habitat 工程案例',habitat):'')+'</div>'+
+    '<div class="foottext">'+(prev?'<a href="#'+prev.id+'">前置 · '+safe(prev.title)+'</a>':'')+'<a href="#'+demoIDs[n-1]+'">本阶段实验 · '+demoNames[n-1]+'</a></div>';
+    if(scene)demo(scene);
+    calculator(x.id);
+    if(x.lab)$('#openlab').onclick=()=>labs(x.lab);
+    $('#note').value=state.notes[x.id]||'';
+    $('#localinfo').textContent=status();
+    $('#note').oninput=e=>{const v=e.target.value;if(v.trim())state.notes[x.id]=v;else delete state.notes[x.id];save();$('#localinfo').textContent=status()};
+    const mark=$('#mark');
+    function label(){mark.textContent=done(x.id)?'已掌握 · 撤销':'标记为已掌握';mark.setAttribute('aria-pressed',String(done(x.id)))}
+    mark.onclick=()=>{state.done=done(x.id)?state.done.filter(k=>k!==x.id):state.done.concat(x.id);save();label();sidebar()};label();
+  }
+  function route(){
+    stopTour("off");
+    if(cleanup){cleanup();cleanup=null}
+    current=byID.get(location.hash.slice(1));
+    drawer(false);sidebar();
+    if(current){if(state.last!==current.id){state.last=current.id;save()}read(current)}
+    else overview();
+    window.scrollTo(0,0);$('#page').focus({preventScroll:true});$('#nav').scrollTop=0;
+    document.title=(current?current.title+' · ':'')+'Python 并发与高性能后端 · 循序';
+  }
+  function download(name,text,type){
+    const url=URL.createObjectURL(new Blob([text],{type:type+';charset=utf-8'}));
+    const a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),3000);
+  }
+  function modal(title,content){$('#dialogtitle').textContent=title;$('#toolbody').innerHTML=content;$('#tools').showModal()}
+  function labs(n){
+    modal('Python 离线实验','<p>下载脚本后在文件所在目录运行。需要 Python 3.11 或更新版本，只用标准库。把课号改成 1 至 7 即可切换实验。</p><div class="actions"><button class="btn solid" id="getpy">下载 asyncio_lab.py</button></div><pre>python3 asyncio_lab.py '+n+' --code\npython3 asyncio_lab.py '+n+' --answer</pre><p class="tiny">Windows 可以把 python3 换成 py -3。程序在本机模拟外部服务，没有真实 API 调用。</p>'+labNames.map((s,i)=>'<div class="noteitem"><span class="mono">0'+(i+1)+'</span>　'+s+'　<a href="#'+['1.6','3.1','3.3','2.3','3.6','5.1','6.1'][i]+'">配套单元</a></div>').join(''));
+    $('#getpy').onclick=()=>download('asyncio_lab.py',python,'text/plain');
+  }
+  function journal(){
+    const notes=units.filter(u=>state.notes[u.id]);
+    modal('笔记与进度','<p>已掌握 '+state.done.length+' / 36　·　'+notes.length+' 条笔记</p><p class="tiny">离线文件与不同网站各自保存记录。换设备时可导出 JSON 备份后导入。导入会合并已掌握的单元，并保留本机已有笔记。</p><div class="actions"><button class="btn solid" id="md">导出 Markdown</button><button class="btn" id="backup">备份 JSON</button><button class="btn" id="restore">导入备份</button><input type="file" id="fileinput" accept=".json,application/json" hidden></div><p id="imp" role="status"></p>'+
+    (notes.map(x=>'<div class="noteitem"><a href="#'+x.id+'">'+x.id+'　'+safe(x.title)+'</a><p>'+safe(state.notes[x.id])+'</p></div>').join('')||'<p>打开一个单元，在「我的理解」里记下实验结果。</p>'));
+    $('#md').onclick=()=>download('Python并发学习笔记.md','# Python 并发与高性能后端\n\n'+units.map(x=>'- ['+(done(x.id)?'x':' ')+'] '+x.id+' '+x.title+(state.notes[x.id]?'\n\n    '+state.notes[x.id].replaceAll('\n','\n    ')+'\n':'')).join('\n'),'text/markdown');
+    $('#backup').onclick=()=>download('xunxu-concurrency.json',JSON.stringify({course:key,state},null,2),'application/json');
+    $('#restore').onclick=()=>$('#fileinput').click();
+    $('#fileinput').onchange=async e=>{
+      const file=e.target.files[0];if(!file)return;
+      try{if(file.size>1000000)throw Error();const obj=JSON.parse(await file.text());if(obj.course!==key)throw Error();
+        const s=normalize(obj.state);let missing=0;
+        for(const [id,v] of Object.entries(s.notes)){if(!state.notes[id])state.notes[id]=v;else if(state.notes[id]!==v)missing++}
+        state.done=[...new Set(state.done.concat(s.done))];if(!state.last)state.last=s.last;
+        const ok=save();$('#tools').close();route();toast((ok?'进度已合并':'已临时合并，请导出备份')+(missing?'，保留了 '+missing+' 条不同的本机笔记':''));}
+      catch{$('#imp').textContent='无法读取，请选择这门课程导出的 JSON 备份。'}
+    };
+  }
+  $('#labs').onclick=()=>labs(current?.lab||1);
+  $('#journal').onclick=journal;
+  $('#close').onclick=()=>$('#tools').close();
+  $('#menu').onclick=()=>drawer($('#curtain').hidden);
+  $('#curtain').onclick=()=>drawer(false);
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')drawer(false)});
+  document.addEventListener('click',e=>{const a=e.target.closest('a[href^="#"]');if(!a)return;if($('#tools').open)$('#tools').close();drawer(false);if(a.hash===location.hash){e.preventDefault();if(a.hash==='#catalog')$('#catalog')?.scrollIntoView();else window.scrollTo(0,0)}});
+  window.addEventListener('hashchange',route);route();
+})();
+</script>
+</body></html>
