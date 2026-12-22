@@ -19,8 +19,8 @@ from hub.translation import original_parts, source_fingerprint, translate_deepl,
 from hub.recommendation import balance_recommendations
 
 ROOT=Path(__file__).resolve().parent.parent
-COURSES={'llm':'llm-learning.html','lab':'new-knowledge.html'}
-KEYS={'xunxu-llm-course-v1','xunxu-llm-course-v2','xunxu-llm-course-v3','xunxu-knowledge-lab-v1'}
+COURSES={'llm':'llm-learning.html','lab':'new-knowledge.html','concurrency':'python-concurrency.html'}
+KEYS={'xunxu-llm-course-v1','xunxu-llm-course-v2','xunxu-llm-course-v3','xunxu-knowledge-lab-v1','xunxu-python-concurrency-owner-v1'}
 LABELS=['已用上','值得深读','有趣但暂不用','现在用不上','重复','证据不好']
 
 def utc(): return dt.datetime.now(dt.timezone.utc).isoformat()
@@ -104,7 +104,7 @@ def create_app(config=None):
             if not hmac.compare_digest(token,app.config['INGEST_TOKEN']): abort(401)
             return None
         if request.path.startswith('/static/') or request.path=='/login': return None
-        if app.config['PUBLIC'] and request.method in ('GET','HEAD') and (request.path in ('/','/api/items') or request.path in ('/learn/llm','/learn/lab')): return None
+        if app.config['PUBLIC'] and request.method in ('GET','HEAD') and (request.path in ('/','/api/items') or request.path in ('/learn/llm','/learn/lab','/learn/concurrency')): return None
         if not authenticated():
             if request.path.startswith('/api/'): abort(401)
             return redirect('/login')
@@ -399,6 +399,12 @@ def create_app(config=None):
         # Inject synchronization only in the authenticated server copy; offline artifacts stay byte-identical.
         markup=(ROOT/COURSES[course]).read_text()
         bridge='<script src="/static/course-sync.js"></script>'
-        if authenticated():markup=markup.replace('<head>','<head>'+bridge,1)
+        if authenticated():
+            if course == 'concurrency':
+                # Keep this browser's guest notes separate from the owner's local mirror.
+                markup = markup.replace("const key='xunxu-python-concurrency-v1';",
+                                        "const key='xunxu-python-concurrency-owner-v1';", 1)
+                bridge = '<script src="/static/course-sync.js" data-course="concurrency"></script>'
+            markup=markup.replace('<head>','<head>'+bridge,1)
         return markup
     return app
