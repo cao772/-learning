@@ -53,15 +53,36 @@ async function waitForServer(proc) {
     assert.equal((await guest.request.get(BASE+'/api/discover')).status(),401,'private discover');
     assert.equal((await guest.request.get(BASE+'/api/export')).status(),401,'private data export');
     assert.equal((await guest.request.get(BASE+'/api/state/research%3Atest')).status(),401,'private research');
-    for (const route of ['/learn/llm','/learn/lab']) {
+    for (const route of ['/learn/llm','/learn/lab','/learn/concurrency']) {
       response=await page.goto(BASE+route);
       assert.equal(response.status(),200,'course '+route);
       assert.equal(await page.locator('body').count(),1);
     }
 
+    // Simulated traffic only. Verify both ends of the reuse queue.
+    await page.locator('.pd-scrub input').press('End');
+    assert.deepEqual(await page.locator('.pd-count').allTextContents(),['后续分配 0 次','后续分配 0 次','后续分配 18 次']);
+    await page.getByRole('button',{name:'先进先出 FIFO'}).click();
+    assert.deepEqual(await page.locator('.pd-count').allTextContents(),Array(3).fill('后续分配 6 次'));
+    await page.getByRole('link',{name:'数据到了，协程还在等'}).click();
+    await page.locator('#note').fill('本机浏览器练习');
+    await page.locator('#mark').click();
+    await page.reload();
+    assert.equal(await page.locator('#note').inputValue(),'本机浏览器练习');
+    assert.equal(await page.locator('#mark').getAttribute('aria-pressed'),'true');
+
     await page.goto(BASE+'/admin');
     await page.locator('input[name="password"]').fill('browser-test-password');
     await page.locator('form button').click();
+    await page.locator('button[data-view="learn"]').click();
+    await page.locator('a[href="/learn/concurrency"]').click();
+    await page.locator('a[href="#1.1"]').first().click();
+    await page.locator('#note').fill('站主测试笔记');
+    await page.locator('#cloud-status').filter({hasText:'学习进度已同步'}).waitFor({timeout:10000});
+    const record=await (await page.request.get(BASE+'/api/state/xunxu-python-concurrency-owner-v1')).json();
+    assert.equal(record.value.notes['1.1'],'站主测试笔记');
+    assert.equal(record.value.notes['3.3'],undefined);
+    await page.goto(BASE+'/admin');
     await page.locator('button[data-view="discover"]').waitFor();
     await page.locator('button[data-view="discover"]').click();
     await page.getByRole('heading',{name:'我的兴趣权重'}).waitFor();
@@ -138,6 +159,10 @@ async function waitForServer(proc) {
     assert.equal(response.status(),200,'mobile guest');
     assert.equal(await phone.locator('[data-public-item]').count(),2);
     await phone.screenshot({path:path.join(evidence,'04-mobile-public.png'),fullPage:true});
+    await phone.locator('a[href="/learn/concurrency"]').click();
+    await phone.locator('.pd-rail').waitFor();
+    assert(await phone.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
+    await phone.screenshot({path:path.join(evidence,'05-mobile-concurrency.png'),fullPage:true});
     const body=await outsider.request.get(BASE+'/api/items');
     const text=await body.text();
     assert(!text.includes('通过小红书发现的 GitHub 工具'),'private capture leaked to public API');
@@ -145,7 +170,7 @@ async function waitForServer(proc) {
     assert.equal((await outsider.request.get(BASE+'/api/discover')).status(),401);
     await outsider.close();
     await guest.close();
-    console.log('BROWSER PASS: public filter, two course routes, anonymous isolation, owner discovery/capture/research plan, mobile');
+    console.log('BROWSER PASS: public filter, three course routes, anonymous isolation, owner discovery/capture/research plan, mobile');
     console.log('Evidence: tests/browser-evidence (synthetic fixtures only)');
   } catch (error) {
     console.error('Browser smoke failed:',error);

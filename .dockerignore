@@ -5,4 +5,5 @@
 !hub/**
 !llm-learning.html
 !new-knowledge.html
+!python-concurrency.html
 **/__pycache__
